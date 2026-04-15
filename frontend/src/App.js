@@ -197,7 +197,7 @@ function App() {
 
   useEffect(() => {
     const fetchLiveData = () => {
-      axios.get(`http://https://vayuwatch.onrender.com/api/current-air-data?t=${new Date().getTime()}`)
+      axios.get(`https://vayuwatch.onrender.com/api/current-air-data?t=${new Date().getTime()}`)
         .then(response => {
           if(response.data.status === "success" && response.data.data.sites.length > 0) {
               setAirData(response.data.data.sites);
