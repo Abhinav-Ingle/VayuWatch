@@ -7,6 +7,9 @@ import 'leaflet/dist/leaflet.css';
 import L from 'leaflet';
 import './App.css';
 
+// Import your PNG logo from the src folder
+import logo from './logo.png';
+
 // Fix Leaflet icons
 delete L.Icon.Default.prototype._getIconUrl;
 L.Icon.Default.mergeOptions({
@@ -23,7 +26,8 @@ const DropdownIndicator = (props) => (
 
 const searchStyles = {
   control: (base) => ({
-    ...base, backgroundColor: '#1e293b', borderColor: '#475569', color: 'white', width: '380px', 
+    ...base, backgroundColor: '#1e293b', borderColor: '#475569', color: 'white', 
+    width: '100%', /* Responsive */
     boxShadow: 'none', borderRadius: '8px', '&:hover': { borderColor: '#3b82f6' }
   }),
   singleValue: (base) => ({ ...base, color: 'white' }),
@@ -38,7 +42,7 @@ const InformationView = () => {
   const [activeTab, setActiveTab] = useState('naqi');
 
   return (
-    <div className="panel" style={{ minHeight: '600px', display: 'flex', flexDirection: 'column' }}>
+    <div className="panel" style={{ display: 'flex', flexDirection: 'column' }}>
       <div className="info-tabs">
         <button className={`info-tab-btn ${activeTab === 'naqi' ? 'active' : ''}`} onClick={() => setActiveTab('naqi')}>Understanding NAQI</button>
         <button className={`info-tab-btn ${activeTab === 'glossary' ? 'active' : ''}`} onClick={() => setActiveTab('glossary')}>Pollutant Glossary</button>
@@ -140,7 +144,7 @@ const LiveClock = ({ serverUpdateTime }) => {
   const numbers = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
   return (
     <div className="clock-wrapper">
-      <div style={{display: 'flex', flexDirection: 'column', alignItems: 'flex-end', marginRight: '5px'}}>
+      <div className="clock-text">
         <span style={{fontSize: '11px', color: '#64748b', fontWeight: 600}}>Data Updated On</span>
         <span style={{fontSize: '13px', color: '#cbd5e1', fontWeight: 600}}>{formatApiTime(serverUpdateTime)}</span>
       </div>
@@ -297,38 +301,43 @@ function App() {
 
   return (
     <div className="app-container">
+      
+      {/* SIDEBAR - Shown on Desktop, Hidden on Mobile */}
       <div className="sidebar">
-        <div className="sidebar-icon" style={{ backgroundColor: '#3b82f6' }}></div>
+        <div style={{ cursor: 'pointer', transition: 'transform 0.2s', ':hover': { transform: 'scale(1.05)' } }}>
+          {/* PNG Logo implemented here */}
+          <img src={logo} alt="VayuWatch Logo" style={{ width: '46px', height: '46px' }} />
+        </div>
       </div>
 
       <div className="main-content">
         <header className="header">
           <div className="header-left">
-            
-            {/* --- UPDATED BRANDING: VAYUWATCH HEADER --- */}
-            <div className="header-title" style={{ display: 'flex', flexDirection: 'column', lineHeight: '1.2' }}>
-              <span>VayuWatch</span>
-              <span style={{ fontSize: '10px', fontWeight: '600', color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.5px', marginTop: '2px' }}>
-                Indian Air Quality Monitor
-              </span>
+            <div className="header-title">
+              {/* MOBILE LOGO - Hidden on Desktop, Shown on Mobile */}
+              <div className="header-logo-mobile">
+                <img src={logo} alt="VayuWatch Logo" style={{ width: '40px', height: '40px' }} />
+              </div>
+              <div className="header-text-block">
+                <span style={{ fontSize: '24px', letterSpacing: '-0.5px' }}>VayuWatch</span>
+                <span className="header-subtitle">Indian Air Quality Monitor</span>
+              </div>
             </div>
 
-            <div style={{ display: 'flex', alignItems: 'center' }}>
-              <div style={{ zIndex: 1000 }}>
-                <Select 
-                  components={{ DropdownIndicator }}
-                  options={airData.map(site => ({ value: site.site_id, label: site.site_id }))}
-                  value={selectedSite ? { value: selectedSite, label: selectedSite } : null}
-                  onChange={(opt) => {
-                    setSelectedSite(opt.value);
-                    setActiveChart('AQI'); 
-                    setActiveViewTab('overview'); 
-                  }}
-                  styles={searchStyles}
-                  placeholder="Search station or city..."
-                  isSearchable={true}
-                />
-              </div>
+            <div className="search-container">
+              <Select 
+                components={{ DropdownIndicator }}
+                options={airData.map(site => ({ value: site.site_id, label: site.site_id }))}
+                value={selectedSite ? { value: selectedSite, label: selectedSite } : null}
+                onChange={(opt) => {
+                  setSelectedSite(opt.value);
+                  setActiveChart('AQI'); 
+                  setActiveViewTab('overview'); 
+                }}
+                styles={searchStyles}
+                placeholder="Search station or city..."
+                isSearchable={true}
+              />
             </div>
           </div>
           <LiveClock serverUpdateTime={stationTimestamp} />
@@ -345,7 +354,6 @@ function App() {
           <div className="dashboard-grid">
             <div className="left-column">
               
-              {/* --- UPDATED INTRODUCTORY TEXT BLOCK --- */}
               <div style={{ marginBottom: '5px', padding: '0 10px' }}>
                 <h2 style={{ marginTop: 0, marginBottom: '8px', fontSize: '18px', color: '#f8fafc', fontWeight: 600 }}>
                   Real-Time Atmospheric Monitoring
@@ -367,13 +375,7 @@ function App() {
                 </div>
                 
                 {/* STATION IDENTIFIER BLOCK */}
-                <div style={{ 
-                  marginLeft: 'auto', 
-                  textAlign: 'right', 
-                  color: status.text, 
-                  borderLeft: `2px solid ${status.text}40`, 
-                  paddingLeft: '30px' 
-                }}>
+                <div className="hero-station-info" style={{ color: status.text, borderLeftColor: `${status.text}40`, borderTopColor: `${status.text}40` }}>
                   <div style={{ fontSize: '13px', fontWeight: 'bold', opacity: 0.8, textTransform: 'uppercase', marginBottom: '5px' }}>
                     Monitoring Station
                   </div>
@@ -481,7 +483,11 @@ function App() {
         {/* --- VIEW 2: FULL SCREEN MAP --- */}
         {activeViewTab === 'maps' && (
           <div className="full-map-container">
-            <MapContainer center={[22.5937, 78.9629]} zoom={5} style={{ height: '100%', width: '100%' }}>
+            <MapContainer 
+              center={[22.5937, 78.9629]} 
+              zoom={5} 
+              style={{ height: '100%', width: '100%', minHeight: '450px', position: 'absolute', top: 0, left: 0 }}
+            >
               <TileLayer 
                 url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png" 
                 attribution="&copy; <a href='https://www.openstreetmap.org/copyright'>OpenStreetMap</a> contributors &copy; <a href='https://carto.com/attributions'>CARTO</a>" 
