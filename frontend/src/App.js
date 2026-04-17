@@ -530,7 +530,7 @@ function App() {
         {activeViewTab === 'information' && (
           <InformationView />
         )}
-
+        <Analytics />
       </div>
     </div>
   );
