@@ -1,87 +1,140 @@
 from flask import Flask, jsonify
 from flask_cors import CORS
 import requests
+from datetime import datetime
+import concurrent.futures
 
 app = Flask(__name__)
 CORS(app)
+# Your WAQI API Token
+TOKEN = "8feccbc6629a9b7af646c94685fcfba8db3f8de2"
 
-API_KEY = "579b464db66ec23bdd00000179dd0ecf043547fb6bc4913e452d104a"
-API_URL = "https://api.data.gov.in/resource/3b01bcb8-0b14-4abf-b6f2-c1bfd384ba69"
+# --- THE MICRO-GRID STRATEGY ---
+def generate_india_micro_grid():
+    grid = []
+    lat_start, lat_end = 8.0, 38.0
+    lon_start, lon_end = 68.0, 98.0
+    step = 5.0  # 5-degree geographical squares
+    
+    lat = lat_start
+    while lat < lat_end:
+        lon = lon_start
+        while lon < lon_end:
+            grid.append(f"{lat},{lon},{lat+step},{lon+step}")
+            lon += step
+        lat += step
+    return grid
 
-@app.route('/api/current-air-data')
-def get_air_data():
+INDIA_GRID = generate_india_micro_grid()
+
+# Blacklist to keep neighboring countries off the map
+EXCLUSION_LIST = [
+    "pakistan", "bangladesh", "nepal", "sri lanka", "bhutan", "china", "myanmar", 
+    "lahore", "dhaka", "kathmandu", "karachi", "islamabad", "peshawar", "rawalpindi",
+    "chittagong", "sylhet", "khulna", "rajshahi", "pokhara", "biratnagar", "lalitpur",
+    "colombo", "kandy", "thimphu", "yangon", "mandalay", "lhasa", "xinjiang"
+]
+
+def fetch_bounds(bounds_string):
+    url = f"https://api.waqi.info/map/bounds/?latlng={bounds_string}&token={TOKEN}"
     try:
-        params = {
-            'api-key': API_KEY,
-            'format': 'json',
-            'limit': 2000
-        }
+        response = requests.get(url, timeout=10)
+        if response.status_code == 200:
+            data = response.json()
+            if data.get('status') == 'ok':
+                return data.get('data', [])
+    except Exception:
+        pass
+    return []
+
+# 1. THE MAP LOADER
+@app.route('/api/all-stations')
+def get_all_stations():
+    try:
+        raw_stations = []
         
-        response = requests.get(API_URL, params=params)
-        response.raise_for_status() 
-        api_data = response.json()
-        records = api_data.get('records', [])
+        # Fire off 10 workers at once to fetch all 36 squares incredibly fast
+        with concurrent.futures.ThreadPoolExecutor(max_workers=10) as executor:
+            results = executor.map(fetch_bounds, INDIA_GRID)
+            for res in results:
+                raw_stations.extend(res)
+                
+        unique_sites = {}
         
-        # --- SAFETY NET: IF API IS EMPTY ---
-        if len(records) == 0:
+        for item in raw_stations:
+            uid = item.get('uid')
+            station_name = item.get('station', {}).get('name', 'Unknown')
+            raw_aqi = item.get('aqi', '-')
+            
+            if raw_aqi == '-':
+                continue
+            
+            station_name_lower = station_name.lower()
+            is_foreign = any(blocked in station_name_lower for blocked in EXCLUSION_LIST)
+            if is_foreign:
+                continue 
+                
+            if uid not in unique_sites:
+                unique_sites[uid] = {
+                    "uid": uid,
+                    "site_id": station_name,
+                    "lat": item.get('lat'),
+                    "lon": item.get('lon'),
+                    "current_aqi": int(raw_aqi)
+                }
+
+        sites_list = list(unique_sites.values())
+        sites_list = sorted(sites_list, key=lambda x: x['site_id'])
+
+        if not sites_list:
+            raise Exception("Failed to aggregate station data.")
+
+        return jsonify({"status": "success", "data": {"sites": sites_list}})
+
+    except Exception as e:
+        return jsonify({"status": "error", "message": str(e)}), 500
+
+
+# 2. THE ON-DEMAND FETCHER
+@app.route('/api/station/<int:uid>')
+def get_station_details(uid):
+    try:
+        url = f"https://api.waqi.info/feed/@{uid}/?token={TOKEN}"
+        response = requests.get(url, timeout=5)
+        data = response.json()
+        
+        if data.get('status') == 'ok':
+            d = data['data']
+            
+            waqi_time = d.get('time', {}).get('s', 'Unknown Time')
+            formatted_time = waqi_time
+            try:
+                dt = datetime.strptime(waqi_time, "%Y-%m-%d %H:%M:%S")
+                formatted_time = dt.strftime("%d-%m-%Y %H:%M:%S")
+            except ValueError:
+                pass
+            
+            iaqi = d.get('iaqi', {})
+            pollutants = {}
+            mapping = {'pm25': 'PM2.5', 'pm10': 'PM10', 'o3': 'OZONE', 'no2': 'NO2', 'so2': 'SO2', 'co': 'CO'}
+            
+            for waqi_key, front_key in mapping.items():
+                if waqi_key in iaqi:
+                    pollutants[front_key] = iaqi[waqi_key].get('v', 0)
+                else:
+                    pollutants[front_key] = "NA" 
+                    
             return jsonify({
                 "status": "success",
-                "data": { 
-                    "sites": [
-                        {
-                            "site_id": "Ahmedabad - SAC ISRO (Test Data)",
-                            "lat": 23.0225, "lon": 72.5714,
-                            "current_aqi": 142,
-                            "last_update": "15-04-2026 17:30:00",
-                            "pollutants": { "PM2.5": 55, "PM10": 110, "OZONE": 45, "NO2": 30, "CO": 1.2 }
-                        },
-                        {
-                            "site_id": "Delhi - RK Puram (Test Data)",
-                            "lat": 28.5660, "lon": 77.1767,
-                            "current_aqi": 310,
-                            "last_update": "15-04-2026 18:15:00",
-                            "pollutants": { "PM2.5": 210, "PM10": 380, "OZONE": 60, "NO2": 85, "SO2": 90 }
-                        }
-                    ] 
+                "data": {
+                    "site_id": d.get('city', {}).get('name', 'Unknown Station'),
+                    "current_aqi": d.get('aqi', 0),
+                    "last_update": formatted_time,
+                    "pollutants": pollutants
                 }
             })
-
-        sites_dict = {}
-        for record in records:
-            station = record.get('station', 'Unknown Station')
-            pollutant = record.get('pollutant_id', 'Unknown')
-            # Extract the unique timestamp for THIS specific station
-            station_time = record.get('last_update', 'Unknown Time') 
             
-            try:
-                avg_value = float(record.get('avg_value', 0))
-            except (ValueError, TypeError):
-                avg_value = 0 
-
-            try:
-                lat, lon = float(record.get('latitude', 20.59)), float(record.get('longitude', 78.96))
-            except (ValueError, TypeError):
-                lat, lon = 20.59, 78.96
-
-            if station not in sites_dict:
-                sites_dict[station] = {
-                    "site_id": station, "lat": lat, "lon": lon,
-                    "current_aqi": 0, "pollutants": {},
-                    "last_update": station_time 
-                }
-            
-            # Standardize names for the frontend
-            if pollutant and pollutant not in ["NA", "Unknown"]:
-                clean_pollutant = pollutant.upper()
-                sites_dict[station]["pollutants"][clean_pollutant] = avg_value
-                
-            if avg_value > sites_dict[station]["current_aqi"]:
-                sites_dict[station]["current_aqi"] = int(avg_value)
-                
-        return jsonify({ 
-            "status": "success", 
-            "data": { "sites": list(sites_dict.values()) } 
-        })
+        raise Exception("Station data not available.")
 
     except Exception as e:
         return jsonify({"status": "error", "message": str(e)}), 500

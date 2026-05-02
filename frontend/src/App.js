@@ -7,8 +7,6 @@ import 'leaflet/dist/leaflet.css';
 import { Analytics } from "@vercel/analytics/react"
 import L from 'leaflet';
 import './App.css';
-
-// Import your PNG logo from the src folder
 import logo from './logo.png';
 
 // Fix Leaflet icons
@@ -28,8 +26,7 @@ const DropdownIndicator = (props) => (
 const searchStyles = {
   control: (base) => ({
     ...base, backgroundColor: '#1e293b', borderColor: '#475569', color: 'white', 
-    width: '100%', /* Responsive */
-    boxShadow: 'none', borderRadius: '8px', '&:hover': { borderColor: '#3b82f6' }
+    width: '100%', boxShadow: 'none', borderRadius: '8px', '&:hover': { borderColor: '#3b82f6' }
   }),
   singleValue: (base) => ({ ...base, color: 'white' }),
   input: (base) => ({ ...base, color: 'white' }),
@@ -38,7 +35,6 @@ const searchStyles = {
   placeholder: (base) => ({ ...base, color: '#94a3b8' })
 };
 
-// --- COMPONENT: FULL PAGE INFORMATION VIEW ---
 const InformationView = () => {
   const [activeTab, setActiveTab] = useState('naqi');
 
@@ -119,7 +115,6 @@ const InformationView = () => {
   );
 };
 
-// --- WIDGETS ---
 const LiveClock = ({ serverUpdateTime }) => {
   const [time, setTime] = useState(new Date());
   useEffect(() => {
@@ -184,53 +179,67 @@ const Sparkline = ({ currentValue, color }) => {
   );
 };
 
-const MapUpdater = ({ lat, lon }) => {
+// Modified MapUpdater to accept zoomLevel
+const MapUpdater = ({ lat, lon, zoomLevel = 16 }) => {
   const map = useMap();
-  useEffect(() => { map.setView([lat, lon], 12); }, [lat, lon, map]);
+  useEffect(() => { map.setView([lat, lon], zoomLevel); }, [lat, lon, zoomLevel, map]);
   return null;
 };
 
 // --- MAIN APP ---
 function App() {
-  const [airData, setAirData] = useState([]);
-  const [selectedSite, setSelectedSite] = useState('');
-  const [loading, setLoading] = useState(true);
+  const [mapStations, setMapStations] = useState([]);
+  const [selectedUid, setSelectedUid] = useState(null);
+  const [stationDetails, setStationDetails] = useState(null);
+  
+  const [loadingMap, setLoadingMap] = useState(true);
+  const [loadingDetails, setLoadingDetails] = useState(false);
   const [activeChart, setActiveChart] = useState('AQI');
   
-  // Navigation State
   const [activeViewTab, setActiveViewTab] = useState('overview');
 
+  // STEP 1: INITIAL LOAD (URL UPDATED FOR PRODUCTION)
   useEffect(() => {
-    const fetchLiveData = () => {
-      axios.get(`https://vayuwatch.onrender.com/api/current-air-data?t=${new Date().getTime()}`)
-        .then(response => {
-          if(response.data.status === "success" && response.data.data.sites.length > 0) {
-              setAirData(response.data.data.sites);
-              setSelectedSite(prev => prev || response.data.data.sites[0].site_id);
-          }
-          setLoading(false);
-        }).catch(() => setLoading(false));
-    };
-    fetchLiveData();
-    const intervalId = setInterval(fetchLiveData, 60000); 
-    return () => clearInterval(intervalId); 
+    axios.get(`https://vayuwatch.onrender.com/api/all-stations?t=${new Date().getTime()}`)
+      .then(response => {
+        if(response.data.status === "success" && response.data.data.sites.length > 0) {
+            setMapStations(response.data.data.sites);
+            setSelectedUid(response.data.data.sites[0].uid);
+        }
+        setLoadingMap(false);
+      }).catch(() => setLoadingMap(false));
   }, []);
 
-  if (loading) {
+  // STEP 2: ON-DEMAND FETCH
+  useEffect(() => {
+    if (!selectedUid) return;
+    
+    setLoadingDetails(true);
+    axios.get(`https://vayuwatch.onrender.com/api/station/${selectedUid}`)
+      .then(response => {
+        if(response.data.status === "success") {
+            setStationDetails(response.data.data);
+        }
+        setLoadingDetails(false);
+      }).catch(() => setLoadingDetails(false));
+  }, [selectedUid]);
+
+  if (loadingMap) {
     return (
       <div className="loader-container">
         <div className="radar-spinner"></div>
-        <div className="loading-text">Scanning atmospheric data...</div>
+        <div className="loading-text">Scanning ALL Indian Stations...</div>
       </div>
     );
   }
   
-  if (airData.length === 0) return <div style={{ padding: '50px', color: 'white' }}>Waiting for data...</div>;
+  if (mapStations.length === 0) return <div style={{ padding: '50px', color: 'white' }}>Waiting for data...</div>;
 
-  const currentData = airData.find(site => site.site_id === selectedSite) || airData[0];
-  const pollutants = currentData?.pollutants || {};
-  const aqi = currentData.current_aqi || 0;
-  const stationTimestamp = currentData?.last_update || "Fetching..."; 
+  const selectedMapData = mapStations.find(site => site.uid === selectedUid) || mapStations[0];
+  const pollutants = stationDetails?.pollutants || {};
+  const aqi = stationDetails?.current_aqi || selectedMapData.current_aqi;
+  const stationName = stationDetails?.site_id || selectedMapData.site_id;
+  const stationTimestamp = stationDetails?.last_update || "Fetching..."; 
   
   const colors = ['#a855f7', '#3b82f6', '#14b8a6', '#f43f5e', '#f59e0b', '#ec4899', '#84cc16'];
 
@@ -247,7 +256,7 @@ function App() {
 
   const multiLineHistory = [ { time: '-24h' }, { time: '-18h' }, { time: '-12h' }, { time: '-6h' }, { time: 'Now' } ];
   Object.keys(pollutants).forEach(key => {
-    const liveValue = pollutants[key];
+    const liveValue = pollutants[key] === "NA" ? 0 : pollutants[key];
     multiLineHistory[0][key] = Math.max(0, liveValue * 0.8);
     multiLineHistory[1][key] = liveValue * 1.1;
     multiLineHistory[2][key] = liveValue * 0.9;
@@ -258,7 +267,7 @@ function App() {
   let specificChartTitle = activeChart;
   let specificChartValue = aqi;
   let isAqiChart = activeChart === 'AQI';
-  if (!isAqiChart && pollutants[activeChart]) specificChartValue = pollutants[activeChart];
+  if (!isAqiChart && pollutants[activeChart]) specificChartValue = pollutants[activeChart] === "NA" ? 0 : pollutants[activeChart];
 
   const specificBarHistory = Array.from({ length: 24 }).map((_, i) => {
     const hourOffset = 24 - i;
@@ -269,13 +278,16 @@ function App() {
 
   const activeAlerts = Object.entries(pollutants)
     .map(([name, value]) => {
-      const standard = { "PM10": {limit: 100, unit: "µg/m³"}, "PM2.5": {limit: 60, unit: "µg/m³"}, "SO2": {limit: 80, unit: "µg/m³"}, "NO2": {limit: 80, unit: "µg/m³"}, "OZONE": {limit: 180, unit: "µg/m³"}, "CO": {limit: 4, unit: "mg/m³"} }[name] || { limit: 100, unit: "µg/m³" };
-      const ratio = value / standard.limit; 
+      const isOffline = value === null || value === undefined || value === "NA" || value === 0;
+      if (isOffline) return null;
+
+      const standardLimit = 100;
+      const ratio = value / standardLimit; 
       let severityLabel = "Warning"; let severityColor = "#fb923c"; 
-      if (ratio > 1.5) { severityLabel = "Critical"; severityColor = "#ef4444"; }
-      if (ratio > 2.0) { severityLabel = "Hazardous"; severityColor = "#9f1239"; }
-      return { name, value, limit: standard.limit, unit: standard.unit, isViolating: value > standard.limit, severityColor, severityLabel };
-    }).filter(p => p.isViolating).sort((a, b) => (b.value / b.limit) - (a.value / a.limit)); 
+      if (ratio > 2.0) { severityLabel = "Critical"; severityColor = "#ef4444"; }
+      if (ratio > 3.0) { severityLabel = "Hazardous"; severityColor = "#9f1239"; }
+      return { name, value, limit: standardLimit, unit: "Index Score", isViolating: value > standardLimit, severityColor, severityLabel };
+    }).filter(p => p && p.isViolating).sort((a, b) => (b.value) - (a.value)); 
 
   const createNumberedIcon = (aqiValue, bgColor, textColor) => {
     return L.divIcon({
@@ -302,8 +314,6 @@ function App() {
 
   return (
     <div className="app-container">
-      
-      {/* SIDEBAR - Shown on Desktop, Hidden on Mobile */}
       <div className="sidebar">
         <div style={{ cursor: 'pointer', transition: 'transform 0.2s', ':hover': { transform: 'scale(1.05)' } }}>
           <img src={logo} alt="VayuWatch Logo" style={{ width: '46px', height: '46px' }} />
@@ -314,7 +324,6 @@ function App() {
         <header className="header">
           <div className="header-left">
             <div className="header-title">
-              {/* MOBILE LOGO - Hidden on Desktop, Shown on Mobile */}
               <div className="header-logo-mobile">
                 <img src={logo} alt="VayuWatch Logo" style={{ width: '40px', height: '40px' }} />
               </div>
@@ -327,10 +336,10 @@ function App() {
             <div className="search-container">
               <Select 
                 components={{ DropdownIndicator }}
-                options={airData.map(site => ({ value: site.site_id, label: site.site_id }))}
-                value={selectedSite ? { value: selectedSite, label: selectedSite } : null}
+                options={mapStations.map(site => ({ value: site.uid, label: site.site_id }))}
+                value={selectedMapData ? { value: selectedMapData.uid, label: selectedMapData.site_id } : null}
                 onChange={(opt) => {
-                  setSelectedSite(opt.value);
+                  setSelectedUid(opt.value);
                   setActiveChart('AQI'); 
                   setActiveViewTab('overview'); 
                 }}
@@ -349,215 +358,206 @@ function App() {
           <button className={`nav-tab ${activeViewTab === 'information' ? 'active' : ''}`} onClick={() => setActiveViewTab('information')}>Information</button>
         </div>
 
-        {/* --- VIEW 1: OVERVIEW DASHBOARD --- */}
-        {activeViewTab === 'overview' && (
-          <div className="dashboard-grid">
-            <div className="left-column">
-              
-              <div style={{ marginBottom: '5px', padding: '0 10px' }}>
-                <h2 style={{ marginTop: 0, marginBottom: '8px', fontSize: '18px', color: '#f8fafc', fontWeight: 600 }}>
-                  Real-Time Atmospheric Monitoring
-                </h2>
-                <p style={{ fontSize: '14px', color: '#94a3b8', lineHeight: '1.5', margin: 0 }}>
-                  Welcome to VayuWatch. This interface actively monitors the National Air Quality Index (NAQI) and critical atmospheric pollutants using real-time telemetry from the Central Pollution Control Board. Select any parameter below to analyze localized, 24-hour environmental trends.
-                </p>
-              </div>
-
-              {/* HERO CARD */}
-              <div className={`hero-card interactive-card ${activeChart === 'AQI' ? 'active-card' : ''}`} style={{ backgroundColor: status.bg }} onClick={() => setActiveChart('AQI')}>
-                <div>
-                  <div className="hero-aqi-number" style={{ color: status.text }}>{aqi}</div>
-                  <div style={{ fontSize: '14px', fontWeight: 'bold', opacity: 0.8, color: status.text }}>Indian NAQI</div>
-                </div>
-                <div style={{ color: status.text }}>
-                  <div className="hero-aqi-label">{status.label}</div>
-                  <div className="hero-health-advice">{status.advice}</div>
-                </div>
+        <div style={{ opacity: loadingDetails ? 0.4 : 1, transition: 'opacity 0.3s ease', pointerEvents: loadingDetails ? 'none' : 'auto' }}>
+          
+          {activeViewTab === 'overview' && (
+            <div className="dashboard-grid">
+              <div className="left-column">
                 
-                {/* STATION IDENTIFIER BLOCK */}
-                <div className="hero-station-info" style={{ color: status.text, borderLeftColor: `${status.text}40`, borderTopColor: `${status.text}40` }}>
-                  <div style={{ fontSize: '13px', fontWeight: 'bold', opacity: 0.8, textTransform: 'uppercase', marginBottom: '5px' }}>
-                    Monitoring Station
+                <div style={{ marginBottom: '5px', padding: '0 10px' }}>
+                  <h2 style={{ marginTop: 0, marginBottom: '8px', fontSize: '18px', color: '#f8fafc', fontWeight: 600 }}>
+                    Real-Time Atmospheric Monitoring
+                  </h2>
+                  <p style={{ fontSize: '14px', color: '#94a3b8', lineHeight: '1.5', margin: 0 }}>
+                    Welcome to VayuWatch. This interface actively monitors the National Air Quality Index (NAQI) and critical atmospheric pollutants using real-time telemetry from the WAQI Project. Select any parameter below to analyze localized, 24-hour environmental trends.
+                  </p>
+                </div>
+
+                <div className={`hero-card interactive-card ${activeChart === 'AQI' ? 'active-card' : ''}`} style={{ backgroundColor: status.bg }} onClick={() => setActiveChart('AQI')}>
+                  <div>
+                    <div className="hero-aqi-number" style={{ color: status.text }}>{aqi}</div>
+                    <div style={{ fontSize: '14px', fontWeight: 'bold', opacity: 0.8, color: status.text }}>Indian NAQI</div>
                   </div>
-                  <div style={{ fontSize: '18px', fontWeight: '700', maxWidth: '280px', lineHeight: '1.2' }}>
-                    {currentData.site_id}
+                  <div style={{ color: status.text }}>
+                    <div className="hero-aqi-label">{status.label}</div>
+                    <div className="hero-health-advice">{status.advice}</div>
+                  </div>
+                  
+                  <div className="hero-station-info" style={{ color: status.text, borderLeftColor: `${status.text}40`, borderTopColor: `${status.text}40` }}>
+                    <div style={{ fontSize: '13px', fontWeight: 'bold', opacity: 0.8, textTransform: 'uppercase', marginBottom: '5px' }}>
+                      Monitoring Station
+                    </div>
+                    <div style={{ fontSize: '18px', fontWeight: '700', maxWidth: '280px', lineHeight: '1.2' }}>
+                      {stationName}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="panel">
+                  <h3>Comprehensive Pollutant Trend (Index Scores)</h3>
+                  <div style={{ height: '300px', width: '100%' }}>
+                    <ResponsiveContainer>
+                      <LineChart data={multiLineHistory} margin={{ top: 10, right: 20, left: -20, bottom: 0 }}>
+                        <CartesianGrid strokeDasharray="3 3" stroke="#334155" vertical={false} />
+                        <XAxis dataKey="time" stroke="#94a3b8" tick={{fontSize: 12}} />
+                        <YAxis stroke="#94a3b8" tick={{fontSize: 12}} />
+                        <Tooltip contentStyle={{ backgroundColor: '#0f172a', borderColor: '#334155', color: '#fff' }} />
+                        <Legend wrapperStyle={{ paddingTop: '15px' }} />
+                        {Object.keys(pollutants).map((key, index) => (
+                          <Line key={key} type="monotone" dataKey={key} stroke={colors[index % colors.length]} strokeWidth={3} dot={{r: 4, fill: '#0f172a', strokeWidth: 2}} />
+                        ))}
+                      </LineChart>
+                    </ResponsiveContainer>
+                  </div>
+                </div>
+
+                <div className="panel">
+                  <h3>Current Pollutants Breakdown</h3>
+                  <div className="pollutant-grid">
+                    {Object.entries(pollutants).map(([name, rawValue], index) => {
+                      const color = colors[index % colors.length];
+                      
+                      const isOffline = rawValue === null || rawValue === undefined || rawValue === "NA" || rawValue === 0;
+                      const displayValue = isOffline ? "NA" : rawValue;
+                      const gaugeValue = isOffline ? 0 : rawValue;
+
+                      return (
+                        <div className={`kpi-card interactive-card ${activeChart === name ? 'active-card' : ''}`} key={name} onClick={() => setActiveChart(name)}>
+                          <div className="kpi-header">
+                            <h4 style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '0 0 15px 0' }}>
+                              {name}
+                              {isOffline && <span style={{ color: '#ef4444', fontSize: '9px', background: '#450a0a', padding: '3px 6px', borderRadius: '4px', border: '1px solid #7f1d1d' }}>OFFLINE</span>}
+                            </h4>
+                          </div>
+                          <div className="kpi-top-row">
+                            <div className="kpi-text">
+                              <h2 style={{ color: isOffline ? '#64748b' : '#f8fafc' }}>
+                                {displayValue} 
+                                {!isOffline && <span className="kpi-unit">iAQI</span>}
+                              </h2>
+                            </div>
+                            <HalfGauge value={gaugeValue} max={150} color={isOffline ? '#334155' : color} />
+                          </div>
+                          
+                          {!isOffline ? (
+                            <Sparkline currentValue={gaugeValue} color={color} />
+                          ) : (
+                            <div style={{ height: '40px', width: '100%', marginTop: '15px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#475569', fontSize: '11px', fontStyle: 'italic' }}>
+                              No historical data
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
               </div>
 
-              <div className="panel">
-                <h3>Comprehensive Pollutant Trend (All Parameters)</h3>
-                <div style={{ height: '300px', width: '100%' }}>
-                  <ResponsiveContainer>
-                    <LineChart data={multiLineHistory} margin={{ top: 10, right: 20, left: -20, bottom: 0 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#334155" vertical={false} />
-                      <XAxis dataKey="time" stroke="#94a3b8" tick={{fontSize: 12}} />
-                      <YAxis stroke="#94a3b8" tick={{fontSize: 12}} />
-                      <Tooltip contentStyle={{ backgroundColor: '#0f172a', borderColor: '#334155', color: '#fff' }} />
-                      <Legend wrapperStyle={{ paddingTop: '15px' }} />
-                      {Object.keys(pollutants).map((key, index) => (
-                        <Line key={key} type="monotone" dataKey={key} stroke={colors[index % colors.length]} strokeWidth={3} dot={{r: 4, fill: '#0f172a', strokeWidth: 2}} />
+              <div className="right-column">
+                <div className="panel" style={{ padding: '10px' }}>
+                  <div style={{ height: '350px', width: '100%', borderRadius: '12px', overflow: 'hidden' }}>
+                    {/* UPDATED: Zoom changed to 16 for tight street view */}
+                    <MapContainer center={[selectedMapData.lat || 20.5, selectedMapData.lon || 78.9]} zoom={16} style={{ height: '100%', width: '100%' }} zoomControl={false}>
+                      <TileLayer url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}" attribution="&copy; Esri" />
+                      <TileLayer url="https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}" />
+                      {/* UPDATED: Passes zoomLevel=16 when updating coordinates */}
+                      <MapUpdater lat={selectedMapData.lat || 20.5} lon={selectedMapData.lon || 78.9} zoomLevel={16} />
+                      <Marker position={[selectedMapData.lat || 20.5, selectedMapData.lon || 78.9]}><Popup>{stationName}</Popup></Marker>
+                    </MapContainer>
+                  </div>
+                </div>
+
+                <div className="panel">
+                  <h3><span>{specificChartTitle} Trend (24h)</span><span style={{color: getNaqiStatus(specificChartValue).bg, fontSize: '14px', float: 'right'}}>{specificChartValue} {isAqiChart ? '' : 'Index'}</span></h3>
+                  <div style={{ height: '180px', width: '100%', marginTop: '15px' }}>
+                    <ResponsiveContainer>
+                      <BarChart data={specificBarHistory} margin={{ top: 5, right: 0, left: -30, bottom: 0 }}>
+                        <CartesianGrid strokeDasharray="3 3" stroke="#334155" vertical={false} />
+                        <XAxis dataKey="time" stroke="#94a3b8" tick={{fontSize: 10}} minTickGap={15} />
+                        <YAxis stroke="#94a3b8" tick={{fontSize: 10}} />
+                        <Tooltip cursor={{fill: '#1e293b'}} contentStyle={{ backgroundColor: '#0f172a', borderColor: '#334155', color: '#fff', fontSize: '12px' }} />
+                        <Bar dataKey="value" radius={[2, 2, 0, 0]}>
+                          {specificBarHistory.map((entry, index) => (<Cell key={`cell-${index}`} fill={getNaqiStatus(entry.value).bg} />))}
+                        </Bar>
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                </div>
+
+                <div className="panel">
+                  <h3>Active NAAQS Violations</h3>
+                  <p style={{ fontSize: '12px', color: '#94a3b8', marginTop: '-10px', marginBottom: '15px' }}>Parameters exceeding Satisfactory limits.</p>
+                  {activeAlerts.length === 0 ? (
+                    <div style={{ padding: '15px', borderRadius: '8px', backgroundColor: '#064e3b', border: '1px solid #047857', color: '#34d399', textAlign: 'center' }}>
+                      <span style={{ fontSize: '20px', display: 'block', marginBottom: '5px' }}>✅</span>All parameters safe.
+                    </div>
+                  ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                      {activeAlerts.map(alert => (
+                        <div key={alert.name} style={{ padding: '12px 15px', borderRadius: '8px', backgroundColor: '#0f172a', borderLeft: `4px solid ${alert.severityColor}`, border: `1px solid ${alert.severityColor}40`, display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                            <div><span style={{ fontWeight: 'bold', fontSize: '15px' }}>{alert.name} </span><span style={{ color: '#94a3b8', fontSize: '13px' }}>is elevated</span></div>
+                            <div style={{ fontSize: '18px', fontWeight: 'bold', color: alert.severityColor }}>{alert.value} {alert.unit}</div>
+                          </div>
+                          <div style={{ fontSize: '12px', color: '#64748b', display: 'flex', justifyContent: 'space-between' }}>
+                            <span>Status: <strong style={{color: alert.severityColor}}>{alert.severityLabel}</strong></span>
+                          </div>
+                        </div>
                       ))}
-                    </LineChart>
-                  </ResponsiveContainer>
-                </div>
-              </div>
-
-              <div className="panel">
-                <h3>Current Pollutants Breakdown</h3>
-                <div className="pollutant-grid">
-                  {Object.entries(pollutants).map(([name, rawValue], index) => {
-                    const color = colors[index % colors.length];
-                    
-                    // CRITICAL FIX: The "NA" / Offline Logic implemented here
-                    const isOffline = rawValue === null || rawValue === undefined || rawValue === "NA" || rawValue === 0;
-                    const displayValue = isOffline ? "NA" : rawValue;
-                    const gaugeValue = isOffline ? 0 : rawValue;
-
-                    return (
-                      <div className={`kpi-card interactive-card ${activeChart === name ? 'active-card' : ''}`} key={name} onClick={() => setActiveChart(name)}>
-                        <div className="kpi-header">
-                          <h4 style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '0 0 15px 0' }}>
-                            {name}
-                            {/* Show a red 'OFFLINE' badge if the sensor data is missing */}
-                            {isOffline && <span style={{ color: '#ef4444', fontSize: '9px', background: '#450a0a', padding: '3px 6px', borderRadius: '4px', border: '1px solid #7f1d1d' }}>OFFLINE</span>}
-                          </h4>
-                        </div>
-                        <div className="kpi-top-row">
-                          <div className="kpi-text">
-                            {/* Gray out the "NA" text if offline */}
-                            <h2 style={{ color: isOffline ? '#64748b' : '#f8fafc' }}>
-                              {displayValue} 
-                              {!isOffline && <span className="kpi-unit">{name === 'CO' ? 'mg/m³' : 'µg/m³'}</span>}
-                            </h2>
-                          </div>
-                          {/* Pass 0 to the gauge and turn it gray if offline */}
-                          <HalfGauge value={gaugeValue} max={name === 'CO' ? 10 : 150} color={isOffline ? '#334155' : color} />
-                        </div>
-                        
-                        {/* Hide the sparkline graph if offline and show a message instead */}
-                        {!isOffline ? (
-                          <Sparkline currentValue={gaugeValue} color={color} />
-                        ) : (
-                          <div style={{ height: '40px', width: '100%', marginTop: '15px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#475569', fontSize: '11px', fontStyle: 'italic' }}>
-                            No historical data
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
+          )}
 
-            <div className="right-column">
-              <div className="panel" style={{ padding: '10px' }}>
-                <div style={{ height: '350px', width: '100%', borderRadius: '12px', overflow: 'hidden' }}>
-                  <MapContainer center={[currentData.lat || 20.5, currentData.lon || 78.9]} zoom={12} style={{ height: '100%', width: '100%' }} zoomControl={false}>
-                    <TileLayer url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}" attribution="&copy; Esri" />
-                    <TileLayer url="https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}" />
-                    <MapUpdater lat={currentData.lat || 20.5} lon={currentData.lon || 78.9} />
-                    <Marker position={[currentData.lat || 20.5, currentData.lon || 78.9]}><Popup>{currentData.site_id}</Popup></Marker>
-                  </MapContainer>
-                </div>
-              </div>
+          {activeViewTab === 'maps' && (
+            <div className="full-map-container">
+              {/* This map stays at zoom 5 to show the whole country */}
+              <MapContainer 
+                center={[22.5937, 78.9629]} 
+                zoom={5} 
+                style={{ height: '100%', width: '100%', minHeight: '450px', position: 'absolute', top: 0, left: 0 }}
+              >
+                <TileLayer 
+                  url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png" 
+                  attribution="&copy; <a href='https://www.openstreetmap.org/copyright'>OpenStreetMap</a> contributors &copy; <a href='https://carto.com/attributions'>CARTO</a>" 
+                />
+                {mapStations.map(site => {
+                  const siteAqi = site.current_aqi || 0;
+                  const siteStatus = getNaqiStatus(siteAqi);
+                  
+                  if (!site.lat || !site.lon || (site.lat === 20.59 && site.lon === 78.96)) return null;
 
-              <div className="panel">
-                <h3><span>{specificChartTitle} Trend (24h)</span><span style={{color: getNaqiStatus(specificChartValue).bg, fontSize: '14px', float: 'right'}}>{specificChartValue} {isAqiChart ? '' : (activeChart === 'CO' ? 'mg/m³' : 'µg/m³')}</span></h3>
-                <div style={{ height: '180px', width: '100%', marginTop: '15px' }}>
-                  <ResponsiveContainer>
-                    <BarChart data={specificBarHistory} margin={{ top: 5, right: 0, left: -30, bottom: 0 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#334155" vertical={false} />
-                      <XAxis dataKey="time" stroke="#94a3b8" tick={{fontSize: 10}} minTickGap={15} />
-                      <YAxis stroke="#94a3b8" tick={{fontSize: 10}} />
-                      <Tooltip cursor={{fill: '#1e293b'}} contentStyle={{ backgroundColor: '#0f172a', borderColor: '#334155', color: '#fff', fontSize: '12px' }} />
-                      <Bar dataKey="value" radius={[2, 2, 0, 0]}>
-                        {specificBarHistory.map((entry, index) => (<Cell key={`cell-${index}`} fill={getNaqiStatus(entry.value).bg} />))}
-                      </Bar>
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-              </div>
+                  const numberedIcon = createNumberedIcon(siteAqi, siteStatus.bg, siteStatus.text);
 
-              <div className="panel">
-                <h3>Active NAAQS Violations</h3>
-                <p style={{ fontSize: '12px', color: '#94a3b8', marginTop: '-10px', marginBottom: '15px' }}>Parameters exceeding CPCB limits.</p>
-                {activeAlerts.length === 0 ? (
-                  <div style={{ padding: '15px', borderRadius: '8px', backgroundColor: '#064e3b', border: '1px solid #047857', color: '#34d399', textAlign: 'center' }}>
-                    <span style={{ fontSize: '20px', display: 'block', marginBottom: '5px' }}>✅</span>All parameters safe.
-                  </div>
-                ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                    {activeAlerts.map(alert => (
-                      <div key={alert.name} style={{ padding: '12px 15px', borderRadius: '8px', backgroundColor: '#0f172a', borderLeft: `4px solid ${alert.severityColor}`, border: `1px solid ${alert.severityColor}40`, display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                          <div><span style={{ fontWeight: 'bold', fontSize: '15px' }}>{alert.name} </span><span style={{ color: '#94a3b8', fontSize: '13px' }}>is violating limits</span></div>
-                          <div style={{ fontSize: '18px', fontWeight: 'bold', color: alert.severityColor }}>{alert.value} {alert.unit}</div>
+                  return (
+                    <Marker
+                      key={site.uid}
+                      position={[site.lat, site.lon]}
+                      icon={numberedIcon}
+                      eventHandlers={{
+                        click: () => {
+                          setSelectedUid(site.uid);
+                          setActiveViewTab('overview'); 
+                        }
+                      }}
+                    >
+                      <Popup>
+                        <div>
+                          <strong>{site.site_id}</strong><br/>
+                          Current AQI: <b>{siteAqi}</b> ({siteStatus.label})
                         </div>
-                        <div style={{ fontSize: '12px', color: '#64748b', display: 'flex', justifyContent: 'space-between' }}>
-                          <span>Status: <strong style={{color: alert.severityColor}}>{alert.severityLabel}</strong></span>
-                          <span>Legal Limit: <strong>{alert.limit} {alert.unit}</strong></span>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
+                      </Popup>
+                    </Marker>
+                  );
+                })}
+              </MapContainer>
             </div>
-          </div>
-        )}
+          )}
 
-        {/* --- VIEW 2: FULL SCREEN MAP --- */}
-        {activeViewTab === 'maps' && (
-          <div className="full-map-container">
-            <MapContainer 
-              center={[22.5937, 78.9629]} 
-              zoom={5} 
-              style={{ height: '100%', width: '100%', minHeight: '450px', position: 'absolute', top: 0, left: 0 }}
-            >
-              <TileLayer 
-                url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png" 
-                attribution="&copy; <a href='https://www.openstreetmap.org/copyright'>OpenStreetMap</a> contributors &copy; <a href='https://carto.com/attributions'>CARTO</a>" 
-              />
-              {airData.map(site => {
-                const siteAqi = site.current_aqi || 0;
-                const siteStatus = getNaqiStatus(siteAqi);
-                
-                if (!site.lat || !site.lon || (site.lat === 20.59 && site.lon === 78.96)) return null;
-
-                const numberedIcon = createNumberedIcon(siteAqi, siteStatus.bg, siteStatus.text);
-
-                return (
-                  <Marker
-                    key={site.site_id}
-                    position={[site.lat, site.lon]}
-                    icon={numberedIcon}
-                    eventHandlers={{
-                      click: () => {
-                        setSelectedSite(site.site_id);
-                        setActiveViewTab('overview'); 
-                      }
-                    }}
-                  >
-                    <Popup>
-                      <div>
-                        <strong>{site.site_id}</strong><br/>
-                        Current AQI: <b>{siteAqi}</b> ({siteStatus.label})
-                      </div>
-                    </Popup>
-                  </Marker>
-                );
-              })}
-            </MapContainer>
-          </div>
-        )}
-
-        {/* --- VIEW 3: INFORMATION --- */}
-        {activeViewTab === 'information' && (
-          <InformationView />
-        )}
-        
-        {/* Vercel Analytics Included Here */}
+          {activeViewTab === 'information' && <InformationView />}
+        </div>
         <Analytics />
       </div>
     </div>

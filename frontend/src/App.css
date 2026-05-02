@@ -61,7 +61,7 @@ body {
   border: 1px solid #334155;
   min-height: 600px; 
   box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.5);
-  position: relative; /* CRITICAL FIX: Forces map to respect container boundaries */
+  position: relative; 
   width: 100%;
 }
 
@@ -190,28 +190,21 @@ body {
 @media (max-width: 768px) {
   .app-container { flex-direction: column; }
   
-  /* CRITICAL: REMOVE THE SIDEBAR COMPLETELY ON MOBILE */
   .sidebar { display: none !important; }
   
-  /* Show the logo in the header instead */
   .header-logo-mobile { display: block; }
   
-  /* Reset padding and heights for native mobile scrolling */
   .main-content { padding: 15px; height: auto; overflow-y: visible; }
   
-  /* Header elements stack nicely */
   .header { flex-direction: column; align-items: stretch; gap: 20px; }
   .header-left { flex-direction: column; align-items: stretch; gap: 15px; width: 100%; }
   .search-container { width: 100%; margin-top: 0; }
   
-  /* Adjust Clock */
   .clock-wrapper { align-self: flex-start; justify-content: space-between; width: 100%; flex-direction: row-reverse; border-top: 1px solid #334155; padding-top: 15px; }
   .clock-text { align-items: flex-start; margin-right: 0; }
   
-  /* Top Nav scrollable horizontally */
   .top-nav { overflow-x: auto; -webkit-overflow-scrolling: touch; padding-bottom: 2px; }
   
-  /* Hero Card snaps to column */
   .hero-card { flex-direction: column; align-items: flex-start; gap: 20px; padding: 25px; }
   .hero-aqi-number { font-size: 65px; }
   .hero-station-info { 
@@ -220,20 +213,18 @@ body {
     padding-top: 15px !important; width: 100% !important; 
   }
   
-  /* Make grid 2-columns on mobile */
   .pollutant-grid { grid-template-columns: repeat(2, 1fr); gap: 12px; }
   .kpi-card { padding: 15px 15px 10px 15px; }
   .kpi-text h2 { font-size: 22px; }
   
-  /* Tables and Maps */
   .naqi-table { display: block; overflow-x: auto; white-space: nowrap; }
   .full-map-container { 
     min-height: 450px; 
-    height: 500px; /* Strict height required for Leaflet to render */
+    height: 500px;
   }
 }
 
-/* Very Small Phones (e.g. iPhone SE) */
+/* Very Small Phones */
 @media (max-width: 400px) {
   .pollutant-grid { grid-template-columns: 1fr; }
   .hero-card { padding: 20px; }
