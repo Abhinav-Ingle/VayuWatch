@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import axios from 'axios';
 import Select, { components } from 'react-select';
 import { LineChart, Line, BarChart, Bar, Cell, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from 'recharts';
@@ -33,6 +33,53 @@ const searchStyles = {
   menu: (base) => ({ ...base, backgroundColor: '#1e293b', border: '1px solid #475569', zIndex: 9999 }),
   option: (base, state) => ({ ...base, backgroundColor: state.isFocused ? '#334155' : '#1e293b', color: 'white', cursor: 'pointer' }),
   placeholder: (base) => ({ ...base, color: '#94a3b8' })
+};
+
+// --- HAVERSINE DISTANCE FORMULA ---
+const getDistanceFromLatLonInKm = (lat1, lon1, lat2, lon2) => {
+  const R = 6371; 
+  const dLat = (lat2 - lat1) * (Math.PI / 180);
+  const dLon = (lon2 - lon1) * (Math.PI / 180);
+  const a = 
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(lat1 * (Math.PI / 180)) * Math.cos(lat2 * (Math.PI / 180)) * Math.sin(dLon / 2) * Math.sin(dLon / 2); 
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)); 
+  return R * c; 
+};
+
+// --- USER LOCATION BEACON ICON ---
+const userLocationIcon = L.divIcon({
+  className: 'custom-user-icon',
+  html: `<div class="user-location-dot"></div>`,
+  iconSize: [16, 16],
+  iconAnchor: [8, 8],
+  popupAnchor: [0, -10]
+});
+
+// --- NEW: AUTO-OPENING MARKER COMPONENT ---
+// This forces Leaflet to immediately pop open the text bubble without waiting for a click
+const AutoPopupMarker = ({ position, icon, children }) => {
+  const markerRef = useRef(null);
+  
+  useEffect(() => {
+    // A tiny 100ms delay ensures the map is fully drawn before firing the popup
+    const timer = setTimeout(() => {
+      if (markerRef.current) markerRef.current.openPopup();
+    }, 100);
+    return () => clearTimeout(timer);
+  }, [position]);
+  
+  // Conditionally apply the custom icon if provided
+  return icon ? (
+    <Marker position={position} icon={icon} ref={markerRef}>
+      {/* autoClose={false} ensures clicking one doesn't close the other */}
+      <Popup autoClose={false} closeOnClick={false}>{children}</Popup>
+    </Marker>
+  ) : (
+    <Marker position={position} ref={markerRef}>
+      <Popup autoClose={false} closeOnClick={false}>{children}</Popup>
+    </Marker>
+  );
 };
 
 const InformationView = () => {
@@ -180,9 +227,15 @@ const Sparkline = ({ currentValue, color }) => {
 };
 
 // Modified MapUpdater to accept zoomLevel
-const MapUpdater = ({ lat, lon, zoomLevel = 16 }) => {
+const MapUpdater = ({ center, bounds }) => {
   const map = useMap();
-  useEffect(() => { map.setView([lat, lon], zoomLevel); }, [lat, lon, zoomLevel, map]);
+  useEffect(() => {
+    if (bounds) {
+      map.fitBounds(bounds, { padding: [50, 50], maxZoom: 16 });
+    } else if (center) {
+      map.setView(center, 16);
+    }
+  }, [center, bounds, map]);
   return null;
 };
 
@@ -196,9 +249,12 @@ function App() {
   const [loadingDetails, setLoadingDetails] = useState(false);
   const [activeChart, setActiveChart] = useState('AQI');
   
+  const [isLocating, setIsLocating] = useState(false);
+  const [userLocation, setUserLocation] = useState(null); 
+  
+  const [mapBounds, setMapBounds] = useState(null);
   const [activeViewTab, setActiveViewTab] = useState('overview');
 
-  // STEP 1: INITIAL LOAD (URL UPDATED FOR PRODUCTION)
   useEffect(() => {
     axios.get(`https://vayuwatch.onrender.com/api/all-stations?t=${new Date().getTime()}`)
       .then(response => {
@@ -210,7 +266,6 @@ function App() {
       }).catch(() => setLoadingMap(false));
   }, []);
 
-  // STEP 2: ON-DEMAND FETCH
   useEffect(() => {
     if (!selectedUid) return;
     
@@ -223,6 +278,58 @@ function App() {
         setLoadingDetails(false);
       }).catch(() => setLoadingDetails(false));
   }, [selectedUid]);
+
+  // --- GPS LOCATION FINDER ---
+  const handleLocateMe = () => {
+    if (!navigator.geolocation) {
+      alert("Geolocation is not supported by your browser.");
+      return;
+    }
+    
+    setIsLocating(true);
+    
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        const userLat = position.coords.latitude;
+        const userLon = position.coords.longitude;
+        
+        setUserLocation({ lat: userLat, lon: userLon });
+
+        if (mapStations.length === 0) {
+          setIsLocating(false);
+          return;
+        }
+
+        let nearestStation = null;
+        let minDistance = Infinity;
+
+        mapStations.forEach(station => {
+          const dist = getDistanceFromLatLonInKm(userLat, userLon, station.lat, station.lon);
+          if (dist < minDistance) {
+            minDistance = dist;
+            nearestStation = station;
+          }
+        });
+
+        if (nearestStation) {
+          setSelectedUid(nearestStation.uid);
+          setMapBounds([
+            [userLat, userLon],
+            [nearestStation.lat, nearestStation.lon]
+          ]);
+          setActiveChart('AQI'); 
+          setActiveViewTab('overview');
+        }
+        setIsLocating(false);
+      },
+      (error) => {
+        console.error("GPS Error:", error);
+        alert("Unable to retrieve your location. Please ensure location permissions are granted.");
+        setIsLocating(false);
+      },
+      { timeout: 10000, enableHighAccuracy: true } 
+    );
+  };
 
   if (loadingMap) {
     return (
@@ -333,21 +440,34 @@ function App() {
               </div>
             </div>
 
-            <div className="search-container">
-              <Select 
-                components={{ DropdownIndicator }}
-                options={mapStations.map(site => ({ value: site.uid, label: site.site_id }))}
-                value={selectedMapData ? { value: selectedMapData.uid, label: selectedMapData.site_id } : null}
-                onChange={(opt) => {
-                  setSelectedUid(opt.value);
-                  setActiveChart('AQI'); 
-                  setActiveViewTab('overview'); 
-                }}
-                styles={searchStyles}
-                placeholder="Search station or city..."
-                isSearchable={true}
-              />
+            <div className="search-wrapper">
+              <div className="search-container">
+                <Select 
+                  components={{ DropdownIndicator }}
+                  options={mapStations.map(site => ({ value: site.uid, label: site.site_id }))}
+                  value={selectedMapData ? { value: selectedMapData.uid, label: selectedMapData.site_id } : null}
+                  onChange={(opt) => {
+                    setSelectedUid(opt.value);
+                    setMapBounds(null); 
+                    setActiveChart('AQI'); 
+                    setActiveViewTab('overview'); 
+                  }}
+                  styles={searchStyles}
+                  placeholder="Search station or city..."
+                  isSearchable={true}
+                />
+              </div>
+              
+              <button 
+                className="locate-btn" 
+                onClick={handleLocateMe} 
+                disabled={isLocating}
+                title="Find nearest station"
+              >
+                {isLocating ? "⏳" : "📍"}
+              </button>
             </div>
+
           </div>
           <LiveClock serverUpdateTime={stationTimestamp} />
         </header>
@@ -456,13 +576,25 @@ function App() {
               <div className="right-column">
                 <div className="panel" style={{ padding: '10px' }}>
                   <div style={{ height: '350px', width: '100%', borderRadius: '12px', overflow: 'hidden' }}>
-                    {/* UPDATED: Zoom changed to 16 for tight street view */}
                     <MapContainer center={[selectedMapData.lat || 20.5, selectedMapData.lon || 78.9]} zoom={16} style={{ height: '100%', width: '100%' }} zoomControl={false}>
                       <TileLayer url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}" attribution="&copy; Esri" />
                       <TileLayer url="https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}" />
-                      {/* UPDATED: Passes zoomLevel=16 when updating coordinates */}
-                      <MapUpdater lat={selectedMapData.lat || 20.5} lon={selectedMapData.lon || 78.9} zoomLevel={16} />
-                      <Marker position={[selectedMapData.lat || 20.5, selectedMapData.lon || 78.9]}><Popup>{stationName}</Popup></Marker>
+                      
+                      <MapUpdater 
+                        center={[selectedMapData.lat || 20.5, selectedMapData.lon || 78.9]} 
+                        bounds={mapBounds} 
+                      />
+                      
+                      {/* --- REPLACED WITH AUTO-POPUP MARKERS --- */}
+                      <AutoPopupMarker position={[selectedMapData.lat || 20.5, selectedMapData.lon || 78.9]}>
+                        <strong>{stationName}</strong>
+                      </AutoPopupMarker>
+                      
+                      {userLocation && (
+                        <AutoPopupMarker position={[userLocation.lat, userLocation.lon]} icon={userLocationIcon}>
+                          <strong>You are here!</strong>
+                        </AutoPopupMarker>
+                      )}
                     </MapContainer>
                   </div>
                 </div>
@@ -513,7 +645,6 @@ function App() {
 
           {activeViewTab === 'maps' && (
             <div className="full-map-container">
-              {/* This map stays at zoom 5 to show the whole country */}
               <MapContainer 
                 center={[22.5937, 78.9629]} 
                 zoom={5} 
@@ -523,6 +654,7 @@ function App() {
                   url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png" 
                   attribution="&copy; <a href='https://www.openstreetmap.org/copyright'>OpenStreetMap</a> contributors &copy; <a href='https://carto.com/attributions'>CARTO</a>" 
                 />
+                
                 {mapStations.map(site => {
                   const siteAqi = site.current_aqi || 0;
                   const siteStatus = getNaqiStatus(siteAqi);
@@ -552,6 +684,13 @@ function App() {
                     </Marker>
                   );
                 })}
+
+                {userLocation && (
+                  <Marker position={[userLocation.lat, userLocation.lon]} icon={userLocationIcon}>
+                    <Popup><strong>You are here!</strong></Popup>
+                  </Marker>
+                )}
+
               </MapContainer>
             </div>
           )}

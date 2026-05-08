@@ -6,6 +6,7 @@ import concurrent.futures
 
 app = Flask(__name__)
 CORS(app)
+
 # Your WAQI API Token
 TOKEN = "8feccbc6629a9b7af646c94685fcfba8db3f8de2"
 

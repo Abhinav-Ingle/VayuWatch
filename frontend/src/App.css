@@ -35,7 +35,18 @@ body {
 /* Hide logo in header on desktop because it is in the sidebar */
 .header-logo-mobile { display: none; }
 
-.search-container { width: 380px; z-index: 1000; margin-top: 5px; }
+/* --- SEARCH & LOCATE WRAPPER --- */
+.search-wrapper { display: flex; gap: 10px; width: 420px; z-index: 1000; margin-top: 5px; align-items: center; }
+.search-container { flex: 1; z-index: 1000; }
+
+.locate-btn {
+  background-color: #1e293b; border: 1px solid #475569; color: #94a3b8;
+  width: 42px; height: 42px; border-radius: 8px; cursor: pointer;
+  display: flex; justify-content: center; align-items: center; transition: 0.2s;
+  font-size: 18px; flex-shrink: 0;
+}
+.locate-btn:hover:not(:disabled) { border-color: #3b82f6; color: #3b82f6; background-color: #0f172a; }
+.locate-btn:disabled { opacity: 0.5; cursor: not-allowed; }
 
 /* --- TOP NAVIGATION BAR --- */
 .top-nav {
@@ -168,13 +179,63 @@ body {
 .naqi-table th, .naqi-table td { padding: 12px 15px; text-align: left; border-bottom: 1px solid #334155; }
 .naqi-table th { color: #94a3b8; font-weight: 600; background: #0f172a; }
 
-/* Fix Leaflet popup text color for dark mode */
-.leaflet-popup-content-wrapper, .leaflet-popup-tip {
-  background-color: #1e293b; color: #f8fafc; border: 1px solid #475569;
+/* --- CUSTOM LEAFLET POPUPS (UPDATED) --- */
+.leaflet-popup-content-wrapper {
+  background-color: #1e293b; 
+  color: #f8fafc; 
+  border: 1px solid #475569;
+  border-radius: 8px; /* Smooth rounded corners */
+  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.5); /* Nice shadow */
 }
-.leaflet-popup-content { margin: 10px 14px; line-height: 1.4; }
-.leaflet-popup-content strong { color: #3b82f6; font-size: 14px; }
+.leaflet-popup-tip {
+  background-color: #1e293b; 
+  border: none; /* Removes the ugly default border on the little triangle tail */
+}
+.leaflet-popup-content { 
+  margin: 12px 16px; /* Slightly more padding for breathing room */
+  line-height: 1.4; 
+  font-family: 'Inter', sans-serif; /* Force the modern font */
+}
+.leaflet-popup-content strong { 
+  color: #f8fafc; /* Changed from blue to pure white */
+  font-size: 14px;
+  font-weight: 500; /* Medium weight instead of heavy bold looks cleaner */
+}
+/* Style the default 'x' close button so it blends in */
+.leaflet-container a.leaflet-popup-close-button {
+  color: #94a3b8;
+  padding: 4px 4px 0 0;
+}
+.leaflet-container a.leaflet-popup-close-button:hover {
+  color: #f8fafc;
+}
 
+/* --- USER LOCATION BEACON --- */
+.custom-user-icon {
+  background: transparent;
+  border: none;
+}
+.user-location-dot {
+  background-color: #3b82f6;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  border: 3px solid #ffffff;
+  box-shadow: 0 0 10px rgba(59, 130, 246, 0.8);
+  position: relative;
+}
+.user-location-dot::after {
+  content: '';
+  position: absolute;
+  top: -3px; left: -3px; right: -3px; bottom: -3px;
+  border-radius: 50%;
+  border: 2px solid #3b82f6;
+  animation: ripple 1.5s infinite ease-out;
+}
+@keyframes ripple {
+  0% { transform: scale(1); opacity: 1; }
+  100% { transform: scale(2.5); opacity: 0; }
+}
 
 /* =========================================================
    RESPONSIVE MEDIA QUERIES
@@ -198,7 +259,9 @@ body {
   
   .header { flex-direction: column; align-items: stretch; gap: 20px; }
   .header-left { flex-direction: column; align-items: stretch; gap: 15px; width: 100%; }
-  .search-container { width: 100%; margin-top: 0; }
+  
+  .search-wrapper { width: 100%; margin-top: 0; }
+  .search-container { width: auto; }
   
   .clock-wrapper { align-self: flex-start; justify-content: space-between; width: 100%; flex-direction: row-reverse; border-top: 1px solid #334155; padding-top: 15px; }
   .clock-text { align-items: flex-start; margin-right: 0; }
@@ -220,7 +283,7 @@ body {
   .naqi-table { display: block; overflow-x: auto; white-space: nowrap; }
   .full-map-container { 
     min-height: 450px; 
-    height: 500px;
+    height: 500px; 
   }
 }
 
