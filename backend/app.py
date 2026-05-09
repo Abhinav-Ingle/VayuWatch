@@ -139,7 +139,15 @@ def fetch_and_save_all_india_data():
 
 # Start the background clock to run the 15-minute sweep exactly once per hour
 scheduler = BackgroundScheduler()
-scheduler.add_job(func=fetch_and_save_all_india_data, trigger="interval", hours=1)
+
+# THE FIX: next_run_time forces the robot to start the moment Render deploys!
+# After this first run, it will automatically switch to once every hour.
+scheduler.add_job(
+    func=fetch_and_save_all_india_data, 
+    trigger="interval", 
+    hours=1,
+    next_run_time=datetime.utcnow() 
+)
 scheduler.start()
 
 # --- 5. THE DATA RETRIEVAL ROUTE (For your React App) ---
