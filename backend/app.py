@@ -13,7 +13,6 @@ CORS(app)
 TOKEN = "8feccbc6629a9b7af646c94685fcfba8db3f8de2"
 
 # --- 1. SUPABASE DATABASE CONFIGURATION ---
-# PASTE YOUR SUPABASE URI HERE
 DB_URL = "postgresql://postgres.nduransphdvdquudtouz:VayuWatch0810@aws-1-ap-south-1.pooler.supabase.com:5432/postgres"
 app.config['SQLALCHEMY_DATABASE_URI'] = os.environ.get('DATABASE_URL', DB_URL)
 app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
@@ -123,11 +122,11 @@ def get_station_details(uid):
         d = live_res['data']
         site_name = d.get('city', {}).get('name', 'Unknown')
         
-        # --- THE TIMEZONE FIX IS HERE ---
-        # Force the cloud server to calculate Indian Standard Time (IST)
+        # --- THE CORRECTED TIMEZONE FIX ---
+        # Force IST (+5:30) but strictly use the original React-friendly format
         ist_time = datetime.utcnow() + timedelta(hours=5, minutes=30)
-        formatted_time = ist_time.strftime("%B %d, %Y, %I:%M %p")
-        # --------------------------------
+        formatted_time = ist_time.strftime("%d-%m-%Y %H:%M:%S")
+        # ----------------------------------
 
         # 2. Extract current IAQI scores directly from the API
         iaqi = d.get('iaqi', {})
