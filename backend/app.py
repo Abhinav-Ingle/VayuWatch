@@ -122,10 +122,18 @@ def get_station_details(uid):
         d = live_res['data']
         site_name = d.get('city', {}).get('name', 'Unknown')
         
-        # --- THE CORRECTED TIMEZONE FIX ---
-        # Force IST (+5:30) but strictly use the original React-friendly format
-        ist_time = datetime.utcnow() + timedelta(hours=5, minutes=30)
-        formatted_time = ist_time.strftime("%d-%m-%Y %H:%M:%S")
+        # --- THE TRUE SENSOR TIME FIX ---
+        try:
+            # Grab the physical hardware time string (e.g., "2026-05-09 18:00:00")
+            waqi_time_str = d.get('time', {}).get('s', '')
+            # Parse it into a Python datetime object
+            sensor_time = datetime.strptime(waqi_time_str, "%Y-%m-%d %H:%M:%S")
+            # Reformat it exactly to match the React frontend parser ("DD-MM-YYYY HH:MM:SS")
+            formatted_time = sensor_time.strftime("%d-%m-%Y %H:%M:%S")
+        except:
+            # Safe Fallback: If WAQI is missing the time, calculate current IST
+            ist_time = datetime.utcnow() + timedelta(hours=5, minutes=30)
+            formatted_time = ist_time.strftime("%d-%m-%Y %H:%M:%S")
         # ----------------------------------
 
         # 2. Extract current IAQI scores directly from the API
