@@ -168,6 +168,7 @@ DB_URL = "postgresql://postgres.yglhyjgncbmjnohiguem:Cantfake@all@aws-1-ap-south
 app.config['SQLALCHEMY_DATABASE_URI'] = os.environ.get('DATABASE_URL', DB_URL)
 app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
 
+
 db = SQLAlchemy(app)
 
 # --- 2. THE DATABASE MODEL (Storing IAQI Scores) ---
