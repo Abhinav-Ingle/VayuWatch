@@ -164,7 +164,7 @@ TOKEN = "8feccbc6629a9b7af646c94685fcfba8db3f8de2"
 
 # --- 1. SUPABASE DATABASE CONFIGURATION ---
 # PASTE YOUR SUPABASE URI HERE
-DB_URL = "postgresql://postgres.yglhyjgncbmjnohiguem:Cantfake@all@aws-1-ap-south-1.pooler.supabase.com:5432/postgres"
+DB_URL = "postgresql://postgres.nduransphdvdquudtouz:VayuWatch0810@aws-1-ap-south-1.pooler.supabase.com:5432/postgres"
 app.config['SQLALCHEMY_DATABASE_URI'] = os.environ.get('DATABASE_URL', DB_URL)
 app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
 
