@@ -51,7 +51,7 @@ def generate_india_micro_grid():
     return grid
 
 INDIA_GRID = generate_india_micro_grid()
-EXCLUSION_LIST = ["pakistan", "bangladesh", "nepal", "sri lanka", "bhutan", "china", "myanmar", "lahore", "dhaka", "kathmandu", "karachi", "islamabad", "colombo", "thailand", "tibet", "lhasa", "nagqu"]
+EXCLUSION_LIST = ["pakistan", "bangladesh", "nepal", "sri lanka", "bhutan", "china", "myanmar", "lahore", "dhaka", "kathmandu", "karachi", "islamabad", "colombo", "thailand", "tibet", "lhasa", "nagqu", "ngari sanai"]
 
 def fetch_bounds(bounds_string):
     try:
