@@ -51,14 +51,7 @@ def generate_india_micro_grid():
     return grid
 
 INDIA_GRID = generate_india_micro_grid()
-
-# LAYER 1: The UI Filter (Keeps the React map clean)
-EXCLUSION_LIST = [
-    "pakistan", "bangladesh", "nepal", "sri lanka", "bhutan", 
-    "china", "myanmar", "thailand", "maldives", "tibet", "afghanistan",
-    "lahore", "dhaka", "kathmandu", "karachi", "islamabad", 
-    "colombo", "mae hongson", "yangon", "mandalay", "chiang mai"
-]
+EXCLUSION_LIST = ["pakistan", "bangladesh", "nepal", "sri lanka", "bhutan", "china", "myanmar", "lahore", "dhaka", "kathmandu", "karachi", "islamabad", "colombo"]
 
 def fetch_bounds(bounds_string):
     try:
@@ -106,23 +99,12 @@ def fetch_and_save_all_india_data():
         for uid in unique_uids:
             try:
                 res = requests.get(f"https://api.waqi.info/feed/@{uid}/?token={TOKEN}", timeout=10).json()
-                
                 if res.get('status') == 'ok':
                     d = res['data']
-                    
-                    # --- LAYER 2: THE TIMEZONE FIREWALL ---
-                    # Strictly checks if the hardware sensor is running on Indian Standard Time (+05:30)
-                    station_tz = d.get('time', {}).get('tz', '')
-                    if station_tz != "+05:30":
-                        continue 
-                    # --------------------------------------
-
                     waqi_time_str = d.get('time', {}).get('s', '')
                     
                     if waqi_time_str:
                         sensor_time = datetime.strptime(waqi_time_str, "%Y-%m-%d %H:%M:%S")
-
-                        # Check if we already saved this exact timestamp in Supabase
                         existing_log = AirQualityLog.query.filter_by(station_uid=uid, timestamp=sensor_time).first()
 
                         if not existing_log:
@@ -142,8 +124,6 @@ def fetch_and_save_all_india_data():
                             
             except Exception as e:
                 pass 
-            
-            # The safety throttle to prevent WAQI API bans
             time.sleep(1.5) 
             
         print("Sweep complete! All new data is securely in the database.")
