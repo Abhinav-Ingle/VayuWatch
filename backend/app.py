@@ -232,10 +232,9 @@
 
 
 
-
-
 import os
 import time
+import random  # <-- Imported for the dummy data generator
 from datetime import datetime, timedelta
 from flask import Flask, jsonify, request
 from flask_cors import CORS
@@ -256,26 +255,29 @@ app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
 
 db = SQLAlchemy(app)
 
-# --- 2. THE DATABASE MODEL (Storing IAQI Scores) ---
+# --- 2. THE DATABASE MODEL ---
 class AirQualityLog(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     station_uid = db.Column(db.Integer, nullable=False, index=True)
     timestamp = db.Column(db.DateTime, default=datetime.utcnow, index=True)
     
-    # Storing the API's IAQI Scores directly
-    pm25 = db.Column(db.Float, nullable=True) # Will store Temperature for custom nodes
+    # Original WAQI Columns
+    pm25 = db.Column(db.Float, nullable=True)
     pm10 = db.Column(db.Float, nullable=True)
     no2 = db.Column(db.Float, nullable=True)
-    co = db.Column(db.Float, nullable=True)   # Will store Gas Raw for custom nodes
+    co = db.Column(db.Float, nullable=True)
     so2 = db.Column(db.Float, nullable=True)
     o3 = db.Column(db.Float, nullable=True)
 
-# Generate tables automatically when the app starts
+    # NEW: Dedicated Custom Hardware Columns
+    temperature = db.Column(db.Float, nullable=True)
+    humidity = db.Column(db.Float, nullable=True)
+    gas_raw = db.Column(db.Float, nullable=True)
+
 with app.app_context():
     db.create_all()
 
 # --- 3. CUSTOM HARDWARE REGISTRY (In-Memory) ---
-# This stores active ESP modules so they show up on the React map dynamically
 ACTIVE_CUSTOM_NODES = {}
 
 # --- 4. CUSTOM ESP8266 INGESTION ROUTE ---
@@ -288,21 +290,32 @@ def receive_custom_sensor_data():
         if not device_uid:
             return jsonify({"status": "error", "message": "Missing UID"}), 400
             
-        # Register the device so it immediately appears on the map!
         ACTIVE_CUSTOM_NODES[device_uid] = {
             "uid": device_uid,
             "site_id": data.get('name', f"Custom Node {device_uid}"),
             "lat": data.get('lat', 20.0),
             "lon": data.get('lon', 78.0),
-            "current_aqi": int(data.get('gas_raw', 50) / 10) # Simple scaling for map color
+            "current_aqi": int(data.get('gas_raw', 50) / 10) 
         }
 
-        # Save to database (Storing Temp in PM25 and Gas in CO columns)
+        # Save REAL hardware data to the new columns, 
+        # and FAKE data to the WAQI columns for frontend testing.
         new_log = AirQualityLog(
             station_uid=device_uid,
             timestamp=datetime.utcnow(),
-            pm25=data.get('temperature'), 
-            co=data.get('gas_raw')        
+            
+            # Real Hardware Data
+            temperature=data.get('temperature'),
+            humidity=data.get('humidity'),
+            gas_raw=data.get('gas_raw'),
+            
+            # Fake Dummy Data for WAQI UI Testing
+            pm25=round(random.uniform(20.0, 80.0), 1),
+            pm10=round(random.uniform(40.0, 110.0), 1),
+            no2=round(random.uniform(10.0, 35.0), 1),
+            co=round(random.uniform(2.0, 15.0), 1),
+            so2=round(random.uniform(5.0, 25.0), 1),
+            o3=round(random.uniform(15.0, 50.0), 1)
         )
         db.session.add(new_log)
         db.session.commit()
@@ -349,13 +362,12 @@ def get_all_stations():
         if aqi != '-' and not any(b in name.lower() for b in EXCLUSION_LIST) and uid not in unique_sites:
             unique_sites[uid] = {"uid": uid, "site_id": name, "lat": item.get('lat'), "lon": item.get('lon'), "current_aqi": int(aqi)}
 
-    # INJECT CUSTOM ESP NODES INTO THE MAP DATA
     for node_uid, node_data in ACTIVE_CUSTOM_NODES.items():
         unique_sites[node_uid] = node_data
 
     return jsonify({"status": "success", "data": {"sites": sorted(list(unique_sites.values()), key=lambda x: x['site_id'])}})
 
-# --- 6. THE BACKGROUND SCHEDULER (The 15-Minute Slow Drip) ---
+# --- 6. THE BACKGROUND SCHEDULER ---
 def fetch_and_save_all_india_data():
     with app.app_context():
         print("Starting the India data sweep...")
@@ -372,8 +384,6 @@ def fetch_and_save_all_india_data():
             if uid and not any(b in name.lower() for b in EXCLUSION_LIST):
                 unique_uids.add(uid)
                 
-        print(f"Found {len(unique_uids)} stations. Starting the slow trickle into the database...")
-
         for uid in unique_uids:
             try:
                 res = requests.get(f"https://api.waqi.info/feed/@{uid}/?token={TOKEN}", timeout=10).json()
@@ -403,8 +413,6 @@ def fetch_and_save_all_india_data():
             except Exception as e:
                 pass 
             time.sleep(1.5) 
-            
-        print("Sweep complete! All new data is securely in the database.")
 
 scheduler = BackgroundScheduler()
 scheduler.add_job(
@@ -415,11 +423,11 @@ scheduler.add_job(
 )
 scheduler.start()
 
-# --- 7. THE DATA RETRIEVAL ROUTES (For your React App) ---
+# --- 7. THE DATA RETRIEVAL ROUTES ---
 @app.route('/api/station/<int:uid>')
 def get_station_details(uid):
     try:
-        # INTERCEPT CUSTOM SENSORS
+        # INTERCEPT CUSTOM SENSORS (Returns Real + Fake Data)
         if uid >= 90000 and uid in ACTIVE_CUSTOM_NODES:
             latest_log = AirQualityLog.query.filter_by(station_uid=uid).order_by(AirQualityLog.timestamp.desc()).first()
             return jsonify({
@@ -429,12 +437,20 @@ def get_station_details(uid):
                     "current_aqi": ACTIVE_CUSTOM_NODES[uid]['current_aqi'],
                     "last_update": latest_log.timestamp.strftime("%d-%m-%Y %H:%M:%S") if latest_log else "Just now",
                     "pollutants": {
-                        "TEMPERATURE": latest_log.pm25 if latest_log else 0,
-                        "GAS_RAW": latest_log.co if latest_log else 0
+                        "TEMPERATURE": latest_log.temperature if latest_log else 0,
+                        "HUMIDITY": latest_log.humidity if latest_log else 0,
+                        "GAS_RAW": latest_log.gas_raw if latest_log else 0,
+                        "PM2.5": latest_log.pm25 if latest_log else 0,
+                        "PM10": latest_log.pm10 if latest_log else 0,
+                        "NO2": latest_log.no2 if latest_log else 0,
+                        "CO": latest_log.co if latest_log else 0,
+                        "SO2": latest_log.so2 if latest_log else 0,
+                        "OZONE": latest_log.o3 if latest_log else 0
                     }
                 }
             })
 
+        # STANDARD WAQI FETCH
         live_res = requests.get(f"https://api.waqi.info/feed/@{uid}/?token={TOKEN}").json()
         if live_res.get('status') != 'ok': raise Exception("Live data failed")
         
@@ -459,12 +475,7 @@ def get_station_details(uid):
 
         valid_pollutants = {k: v for k, v in pollutants.items() if v > 0}
         has_pm = "PM2.5" in valid_pollutants or "PM10" in valid_pollutants
-        
-        final_aqi = 0
-        if len(valid_pollutants) >= 3 and has_pm:
-            final_aqi = max(valid_pollutants.values())
-        else:
-            final_aqi = d.get('aqi', 0)
+        final_aqi = max(valid_pollutants.values()) if len(valid_pollutants) >= 3 and has_pm else d.get('aqi', 0)
 
         return jsonify({
             "status": "success",
@@ -496,9 +507,16 @@ def get_station_history(uid):
             if is_custom:
                 chart_data.append({
                     "time": log.timestamp.strftime("%H:%M"),
-                    "AQI": log.co or 50,
-                    "TEMPERATURE": log.pm25 or 0,
-                    "GAS_RAW": log.co or 0
+                    "AQI": log.pm25 or 50, # Fake AQI driver
+                    "TEMPERATURE": log.temperature or 0,
+                    "HUMIDITY": log.humidity or 0,
+                    "GAS_RAW": log.gas_raw or 0,
+                    "PM2.5": log.pm25 or 0,
+                    "PM10": log.pm10 or 0,
+                    "NO2": log.no2 or 0,
+                    "CO": log.co or 0,
+                    "SO2": log.so2 or 0,
+                    "OZONE": log.o3 or 0 
                 })
             else:
                 valid_pollutants = {
