@@ -15,7 +15,7 @@ CORS(app)
 TOKEN = "8feccbc6629a9b7af646c94685fcfba8db3f8de2"
 
 # --- CONFIGURE GEMINI AI ---
-genai.configure(api_key=os.environ.get("GEMINI_API_KEY", "AIzaSyA9wyZr_hDUAwKV217JKRjfm1_odEtHiPU"))
+genai.configure(api_key=os.environ.get("GEMINI_API_KEY", "YOUR_GEMINI_API_KEY_HERE"))
 ai_model = genai.GenerativeModel('gemini-2.5-flash')
 
 # --- 1. SUPABASE DATABASE CONFIGURATION ---
@@ -68,17 +68,17 @@ def vayuwatch_chat():
         
         context_data = ""
         for log in history:
-            ist_time = (log.timestamp + timedelta(hours=5, minutes=30)).strftime("%H:%M")
+            # RTC handles time, format directly to 12-hour AM/PM
+            log_time = log.timestamp.strftime("%I:%M %p")
             
             if station_uid >= 90000:
-                context_data += f"[{ist_time}] Overall AQI: {log.pm25 or 50}, Temp: {log.temperature}C, Humidity: {log.humidity}%, Raw Gas: {log.gas_raw}\n"
+                context_data += f"[{log_time}] Overall AQI: {log.pm25 or 50}, Temp: {log.temperature}C, Humidity: {log.humidity}%, Raw Gas: {log.gas_raw}\n"
             else:
-                # Pre-calculate the AQI so the AI doesn't have to do the math
                 valid_vals = [v for v in [log.pm25, log.pm10, log.no2, log.co, log.so2, log.o3] if v is not None and v > 0]
                 has_pm = (log.pm25 is not None and log.pm25 > 0) or (log.pm10 is not None and log.pm10 > 0)
                 calculated_aqi = max(valid_vals) if len(valid_vals) >= 3 and has_pm else (max(valid_vals) if valid_vals else 0)
                 
-                context_data += f"[{ist_time}] Overall AQI: {calculated_aqi}, PM2.5: {log.pm25}, PM10: {log.pm10}, NO2: {log.no2}, CO: {log.co}\n"
+                context_data += f"[{log_time}] Overall AQI: {calculated_aqi}, PM2.5: {log.pm25}, PM10: {log.pm10}, NO2: {log.no2}, CO: {log.co}\n"
 
         if not context_data:
             context_data = "No data available for the last 24 hours."
@@ -127,7 +127,9 @@ def receive_custom_sensor_data():
 
         new_log = AirQualityLog(
             station_uid=device_uid,
-            timestamp=datetime.utcnow(),
+            # For testing without RTC, this currently saves the server's UTC time. 
+            # Once your RTC is connected, you can pass the RTC time from the ESP8266 in the JSON payload!
+            timestamp=datetime.utcnow(), 
             temperature=data.get('temperature'),
             humidity=data.get('humidity'),
             gas_raw=data.get('gas_raw'),
@@ -248,8 +250,8 @@ def get_station_details(uid):
             latest_log = AirQualityLog.query.filter_by(station_uid=uid).order_by(AirQualityLog.timestamp.desc()).first()
             formatted_ist_time = "Just now"
             if latest_log:
-                ist_time = latest_log.timestamp + timedelta(hours=5, minutes=30)
-                formatted_ist_time = ist_time.strftime("%d-%m-%Y %H:%M:%S")
+                # Direct format, no timezone addition needed
+                formatted_ist_time = latest_log.timestamp.strftime("%d-%m-%Y %I:%M:%S %p")
 
             return jsonify({
                 "status": "success",
@@ -280,10 +282,10 @@ def get_station_details(uid):
         try:
             waqi_time_str = d.get('time', {}).get('s', '')
             sensor_time = datetime.strptime(waqi_time_str, "%Y-%m-%d %H:%M:%S")
-            formatted_time = sensor_time.strftime("%d-%m-%Y %H:%M:%S")
+            formatted_time = sensor_time.strftime("%d-%m-%Y %I:%M:%S %p")
         except:
             ist_time = datetime.utcnow() + timedelta(hours=5, minutes=30)
-            formatted_time = ist_time.strftime("%d-%m-%Y %H:%M:%S")
+            formatted_time = ist_time.strftime("%d-%m-%Y %I:%M:%S %p")
 
         iaqi = d.get('iaqi', {})
         pollutants = {}
@@ -322,8 +324,8 @@ def get_station_history(uid):
         is_custom = uid >= 90000
 
         for log in history:
-            ist_log_time = log.timestamp + timedelta(hours=5, minutes=30)
-            formatted_chart_time = ist_log_time.strftime("%H:%M")
+            # 12-hour AM/PM format directly from the log without shifting timezones
+            formatted_chart_time = log.timestamp.strftime("%I:%M %p")
 
             if is_custom:
                 chart_data.append({
