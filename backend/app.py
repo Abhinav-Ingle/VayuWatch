@@ -356,7 +356,7 @@ TOKEN = "8feccbc6629a9b7af646c94685fcfba8db3f8de2"
 # --- CONFIGURE GEMINI AI ---
 # Paste your API key here!
 genai.configure(api_key=os.environ.get("GEMINI_API_KEY", "AIzaSyA9wyZr_hDUAwKV217JKRjfm1_odEtHiPU"))
-ai_model = genai.GenerativeModel('gemini-1.5-flash')
+ai_model = genai.GenerativeModel('gemini-2.5-flash')
 
 # --- 1. SUPABASE DATABASE CONFIGURATION ---
 DB_URL = "postgresql://postgres.nduransphdvdquudtouz:VayuWatch0810@aws-1-ap-south-1.pooler.supabase.com:5432/postgres"
