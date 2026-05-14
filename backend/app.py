@@ -7,6 +7,8 @@ from flask_sqlalchemy import SQLAlchemy
 from apscheduler.schedulers.background import BackgroundScheduler
 import requests
 import concurrent.futures
+
+# --- Import Google Gemini ---
 import google.generativeai as genai
 
 app = Flask(__name__)
@@ -16,6 +18,7 @@ TOKEN = "8feccbc6629a9b7af646c94685fcfba8db3f8de2"
 
 # --- CONFIGURE GEMINI AI ---
 genai.configure(api_key=os.environ.get("GEMINI_API_KEY", "YOUR_GEMINI_API_KEY_HERE"))
+# Using the latest, fastest model available on your account
 ai_model = genai.GenerativeModel('gemini-2.5-flash')
 
 # --- 1. SUPABASE DATABASE CONFIGURATION ---
@@ -29,6 +32,7 @@ db = SQLAlchemy(app)
 class AirQualityLog(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     station_uid = db.Column(db.Integer, nullable=False, index=True)
+    # The exact time the sensor recorded the data
     timestamp = db.Column(db.DateTime, default=datetime.utcnow, index=True)
     
     pm25 = db.Column(db.Float, nullable=True)
@@ -68,12 +72,13 @@ def vayuwatch_chat():
         
         context_data = ""
         for log in history:
-            # RTC handles time, format directly to 12-hour AM/PM
+            # Format time beautifully for the AI
             log_time = log.timestamp.strftime("%I:%M %p")
             
             if station_uid >= 90000:
                 context_data += f"[{log_time}] Overall AQI: {log.pm25 or 50}, Temp: {log.temperature}C, Humidity: {log.humidity}%, Raw Gas: {log.gas_raw}\n"
             else:
+                # Pre-calculate the AQI so the AI doesn't have to do the math
                 valid_vals = [v for v in [log.pm25, log.pm10, log.no2, log.co, log.so2, log.o3] if v is not None and v > 0]
                 has_pm = (log.pm25 is not None and log.pm25 > 0) or (log.pm10 is not None and log.pm10 > 0)
                 calculated_aqi = max(valid_vals) if len(valid_vals) >= 3 and has_pm else (max(valid_vals) if valid_vals else 0)
@@ -127,9 +132,8 @@ def receive_custom_sensor_data():
 
         new_log = AirQualityLog(
             station_uid=device_uid,
-            # For testing without RTC, this currently saves the server's UTC time. 
-            # Once your RTC is connected, you can pass the RTC time from the ESP8266 in the JSON payload!
-            timestamp=datetime.utcnow(), 
+            # Once your hardware has an RTC, replace this with the time from the JSON payload
+            timestamp=datetime.utcnow(),
             temperature=data.get('temperature'),
             humidity=data.get('humidity'),
             gas_raw=data.get('gas_raw'),
@@ -212,6 +216,7 @@ def fetch_and_save_all_india_data():
                     d = res['data']
                     waqi_time_str = d.get('time', {}).get('s', '')
                     if waqi_time_str:
+                        # Extract exact sensor time from API
                         sensor_time = datetime.strptime(waqi_time_str, "%Y-%m-%d %H:%M:%S")
                         existing_log = AirQualityLog.query.filter_by(station_uid=uid, timestamp=sensor_time).first()
 
@@ -219,7 +224,7 @@ def fetch_and_save_all_india_data():
                             iaqi = d.get('iaqi', {})
                             new_log = AirQualityLog(
                                 station_uid=uid,
-                                timestamp=sensor_time,
+                                timestamp=sensor_time, # Saving exact API time to DB
                                 pm25=iaqi.get('pm25', {}).get('v'),
                                 pm10=iaqi.get('pm10', {}).get('v'),
                                 co=iaqi.get('co', {}).get('v'),
@@ -250,7 +255,6 @@ def get_station_details(uid):
             latest_log = AirQualityLog.query.filter_by(station_uid=uid).order_by(AirQualityLog.timestamp.desc()).first()
             formatted_ist_time = "Just now"
             if latest_log:
-                # Direct format, no timezone addition needed
                 formatted_ist_time = latest_log.timestamp.strftime("%d-%m-%Y %I:%M:%S %p")
 
             return jsonify({
@@ -284,6 +288,7 @@ def get_station_details(uid):
             sensor_time = datetime.strptime(waqi_time_str, "%Y-%m-%d %H:%M:%S")
             formatted_time = sensor_time.strftime("%d-%m-%Y %I:%M:%S %p")
         except:
+            # Fallback
             ist_time = datetime.utcnow() + timedelta(hours=5, minutes=30)
             formatted_time = ist_time.strftime("%d-%m-%Y %I:%M:%S %p")
 
@@ -324,7 +329,7 @@ def get_station_history(uid):
         is_custom = uid >= 90000
 
         for log in history:
-            # 12-hour AM/PM format directly from the log without shifting timezones
+            # Format nicely as 12-hour AM/PM
             formatted_chart_time = log.timestamp.strftime("%I:%M %p")
 
             if is_custom:
@@ -360,7 +365,48 @@ def get_station_history(uid):
                     "SO2": log.so2 or 0,
                     "OZONE": log.o3 or 0 
                 })
-            
+
+        # --- THE STAPLE FIX: Fetch the absolute latest point directly from the API ---
+        if not is_custom:
+            try:
+                live_res = requests.get(f"https://api.waqi.info/feed/@{uid}/?token={TOKEN}", timeout=5).json()
+                if live_res.get('status') == 'ok':
+                    d = live_res['data']
+                    waqi_time_str = d.get('time', {}).get('s', '')
+                    
+                    if waqi_time_str:
+                        sensor_time = datetime.strptime(waqi_time_str, "%Y-%m-%d %H:%M:%S")
+                        live_formatted_time = sensor_time.strftime("%I:%M %p")
+                        
+                        # Only append if this exact time isn't already the last dot on the chart
+                        if len(chart_data) == 0 or chart_data[-1]['time'] != live_formatted_time:
+                            iaqi = d.get('iaqi', {})
+                            pollutants = {
+                                'PM2.5': iaqi.get('pm25', {}).get('v'),
+                                'PM10': iaqi.get('pm10', {}).get('v'),
+                                'NO2': iaqi.get('no2', {}).get('v'),
+                                'CO': iaqi.get('co', {}).get('v'),
+                                'SO2': iaqi.get('so2', {}).get('v'),
+                                'OZONE': iaqi.get('o3', {}).get('v')
+                            }
+                            
+                            valid_vals = [v for v in pollutants.values() if v is not None and v > 0]
+                            has_pm = (pollutants['PM2.5'] is not None and pollutants['PM2.5'] > 0) or (pollutants['PM10'] is not None and pollutants['PM10'] > 0)
+                            final_aqi = max(valid_vals) if len(valid_vals) >= 3 and has_pm else (max(valid_vals) if valid_vals else d.get('aqi', 0))
+
+                            chart_data.append({
+                                "time": live_formatted_time,
+                                "AQI": final_aqi,
+                                "PM2.5": pollutants['PM2.5'] or 0,
+                                "PM10": pollutants['PM10'] or 0,
+                                "NO2": pollutants['NO2'] or 0,
+                                "CO": pollutants['CO'] or 0,
+                                "SO2": pollutants['SO2'] or 0,
+                                "OZONE": pollutants['OZONE'] or 0
+                            })
+            except Exception:
+                pass # If the live fetch fails for any reason, quietly fail and just return the database history
+
         return jsonify({"status": "success", "records_found": len(chart_data), "data": chart_data})
     except Exception as e:
         return jsonify({"status": "error", "message": str(e)}), 500
