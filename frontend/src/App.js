@@ -23,17 +23,23 @@ const DropdownIndicator = (props) => (
   </components.DropdownIndicator>
 );
 
-const searchStyles = {
+const getSearchStyles = (isLightMode) => ({
   control: (base) => ({
-    ...base, backgroundColor: '#1e293b', borderColor: '#475569', color: 'white', 
-    width: '100%', boxShadow: 'none', borderRadius: '8px', '&:hover': { borderColor: '#3b82f6' }
+    ...base, 
+    backgroundColor: 'var(--bg-panel)', 
+    borderColor: 'var(--border-hover)', 
+    color: 'var(--text-main)', 
+    width: '100%', 
+    boxShadow: 'none', 
+    borderRadius: '8px', 
+    '&:hover': { borderColor: 'var(--accent)' }
   }),
-  singleValue: (base) => ({ ...base, color: 'white' }),
-  input: (base) => ({ ...base, color: 'white' }),
-  menu: (base) => ({ ...base, backgroundColor: '#1e293b', border: '1px solid #475569', zIndex: 9999 }),
-  option: (base, state) => ({ ...base, backgroundColor: state.isFocused ? '#334155' : '#1e293b', color: 'white', cursor: 'pointer' }),
-  placeholder: (base) => ({ ...base, color: '#94a3b8' })
-};
+  singleValue: (base) => ({ ...base, color: 'var(--text-main)' }),
+  input: (base) => ({ ...base, color: 'var(--text-main)' }),
+  menu: (base) => ({ ...base, backgroundColor: 'var(--bg-panel)', border: '1px solid var(--border-hover)', zIndex: 9999 }),
+  option: (base, state) => ({ ...base, backgroundColor: state.isFocused ? (isLightMode ? '#e2e8f0' : '#334155') : 'var(--bg-panel)', color: 'var(--text-main)', cursor: 'pointer' }),
+  placeholder: (base) => ({ ...base, color: 'var(--text-muted)' })
+});
 
 // --- HAVERSINE DISTANCE FORMULA ---
 const getDistanceFromLatLonInKm = (lat1, lon1, lat2, lon2) => {
@@ -79,9 +85,9 @@ const AutoPopupMarker = ({ position, icon, children }) => {
 };
 
 // ==========================================
-// VAYUWATCH AI CHAT COMPONENT
+// VAYUWATCH AI CHAT COMPONENT (UPDATED ICON)
 // ==========================================
-const VayuWatchChat = ({ stationUid, stationName }) => {
+const VayuWatchChat = ({ stationUid, stationName, isLightMode }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [messages, setMessages] = useState([
     { text: `Hi! I'm the VayuWatch AI. Ask me about the air quality at ${stationName || 'this station'} or general environment questions!`, sender: "ai" }
@@ -90,7 +96,6 @@ const VayuWatchChat = ({ stationUid, stationName }) => {
   const [loading, setLoading] = useState(false);
   const messagesEndRef = useRef(null);
 
-  // Auto-scroll to the newest message
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   };
@@ -99,7 +104,6 @@ const VayuWatchChat = ({ stationUid, stationName }) => {
     scrollToBottom();
   }, [messages]);
 
-  // Update greeting when station changes
   useEffect(() => {
     if (stationName) {
       setMessages([{ text: `Hi! I'm the VayuWatch AI. Ask me about the air quality at ${stationName} or general environment questions!`, sender: "ai" }]);
@@ -144,64 +148,73 @@ const VayuWatchChat = ({ stationUid, stationName }) => {
         <button 
           onClick={() => setIsOpen(true)}
           style={{
-            backgroundColor: '#3b82f6', color: 'white', border: 'none', 
+            backgroundColor: 'var(--accent)', color: 'white', border: 'none', 
             borderRadius: '50%', width: '60px', height: '60px', 
-            fontSize: '28px', cursor: 'pointer', boxShadow: '0 4px 15px rgba(0,0,0,0.3)',
+            fontSize: '24px', cursor: 'pointer', boxShadow: '0 4px 15px var(--map-shadow)',
             display: 'flex', justifyContent: 'center', alignItems: 'center', transition: 'transform 0.2s'
           }}
           onMouseOver={(e) => e.currentTarget.style.transform = 'scale(1.1)'}
           onMouseOut={(e) => e.currentTarget.style.transform = 'scale(1)'}
         >
-          ✨
+          {/* PROFESSIONAL ROBOT ICON */}
+          <svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <rect x="3" y="11" width="18" height="10" rx="2"></rect>
+            <circle cx="12" cy="5" r="2"></circle>
+            <path d="M12 7v4"></path>
+            <line x1="8" y1="16" x2="8" y2="16"></line>
+            <line x1="16" y1="16" x2="16" y2="16"></line>
+          </svg>
         </button>
       )}
 
       {isOpen && (
         <div style={{
-          width: '340px', height: '480px', backgroundColor: '#1e293b', 
-          borderRadius: '16px', boxShadow: '0 10px 25px rgba(0,0,0,0.5)',
-          display: 'flex', flexDirection: 'column', overflow: 'hidden', border: '1px solid #334155'
+          width: '340px', height: '480px', backgroundColor: 'var(--bg-panel)', 
+          borderRadius: '16px', boxShadow: '0 10px 25px var(--map-shadow)',
+          display: 'flex', flexDirection: 'column', overflow: 'hidden', border: '1px solid var(--border-color)'
         }}>
           {/* Header */}
-          <div style={{ backgroundColor: '#3b82f6', color: 'white', padding: '15px 20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <div style={{ backgroundColor: 'var(--accent)', color: 'white', padding: '15px 20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <span style={{ fontWeight: '700', fontSize: '16px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-              ✨ VayuWatch AI
+              <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="11" width="18" height="10" rx="2"></rect><circle cx="12" cy="5" r="2"></circle><path d="M12 7v4"></path><line x1="8" y1="16" x2="8" y2="16"></line><line x1="16" y1="16" x2="16" y2="16"></line></svg>
+              VayuWatch AI
             </span>
             <button onClick={() => setIsOpen(false)} style={{ background: 'none', border: 'none', color: 'white', cursor: 'pointer', fontSize: '20px', lineHeight: 1 }}>✖</button>
           </div>
 
           {/* Messages Area */}
-          <div style={{ flex: 1, padding: '15px', overflowY: 'auto', backgroundColor: '#0f172a', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+          <div style={{ flex: 1, padding: '15px', overflowY: 'auto', backgroundColor: 'var(--bg-main)', display: 'flex', flexDirection: 'column', gap: '12px' }}>
             {messages.map((msg, idx) => (
               <div key={idx} style={{ 
                 alignSelf: msg.sender === 'user' ? 'flex-end' : 'flex-start',
-                backgroundColor: msg.sender === 'user' ? '#3b82f6' : '#1e293b',
-                color: msg.sender === 'user' ? 'white' : '#e2e8f0',
+                backgroundColor: msg.sender === 'user' ? 'var(--accent)' : 'var(--bg-panel)',
+                color: msg.sender === 'user' ? 'white' : 'var(--text-main)',
                 padding: '12px 16px', borderRadius: '18px', maxWidth: '85%', fontSize: '14px', lineHeight: '1.4',
                 borderBottomRightRadius: msg.sender === 'user' ? '4px' : '18px',
                 borderBottomLeftRadius: msg.sender === 'ai' ? '4px' : '18px',
-                border: msg.sender === 'ai' ? '1px solid #334155' : 'none'
+                border: msg.sender === 'ai' ? '1px solid var(--border-color)' : 'none',
+                boxShadow: msg.sender === 'ai' ? '0 2px 5px rgba(0,0,0,0.05)' : 'none'
               }}>
                 {msg.text}
               </div>
             ))}
-            {loading && <div style={{ alignSelf: 'flex-start', fontSize: '12px', color: '#94a3b8', fontStyle: 'italic', paddingLeft: '5px' }}>AI is analyzing data...</div>}
+            {loading && <div style={{ alignSelf: 'flex-start', fontSize: '12px', color: 'var(--text-muted)', fontStyle: 'italic', paddingLeft: '5px' }}>AI is analyzing data...</div>}
             <div ref={messagesEndRef} />
           </div>
 
           {/* Input Area */}
-          <div style={{ display: 'flex', padding: '15px', backgroundColor: '#1e293b', borderTop: '1px solid #334155' }}>
+          <div style={{ display: 'flex', padding: '15px', backgroundColor: 'var(--bg-panel)', borderTop: '1px solid var(--border-color)' }}>
             <input 
               type="text" 
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyPress={(e) => e.key === 'Enter' && sendMessage()}
               placeholder="Ask about this station..."
-              style={{ flex: 1, padding: '10px 15px', borderRadius: '20px', border: '1px solid #475569', backgroundColor: '#0f172a', color: 'white', outline: 'none' }}
+              style={{ flex: 1, padding: '10px 15px', borderRadius: '20px', border: '1px solid var(--border-hover)', backgroundColor: 'var(--bg-input)', color: 'var(--text-main)', outline: 'none' }}
             />
             <button 
               onClick={sendMessage}
-              style={{ marginLeft: '10px', backgroundColor: '#3b82f6', color: 'white', border: 'none', borderRadius: '50%', width: '40px', height: '40px', cursor: 'pointer', display: 'flex', justifyContent: 'center', alignItems: 'center' }}
+              style={{ marginLeft: '10px', backgroundColor: 'var(--accent)', color: 'white', border: 'none', borderRadius: '50%', width: '40px', height: '40px', cursor: 'pointer', display: 'flex', justifyContent: 'center', alignItems: 'center' }}
             >
               ➤
             </button>
@@ -320,8 +333,8 @@ const LiveClock = ({ serverUpdateTime }) => {
   return (
     <div className="clock-wrapper">
       <div className="clock-text">
-        <span style={{fontSize: '11px', color: '#64748b', fontWeight: 600}}>Data Updated On</span>
-        <span style={{fontSize: '13px', color: '#cbd5e1', fontWeight: 600}}>{formatApiTime(serverUpdateTime)}</span>
+        <span style={{fontSize: '11px', color: 'var(--text-muted)', fontWeight: 600}}>Data Updated On</span>
+        <span style={{fontSize: '13px', color: 'var(--text-main)', fontWeight: 600}}>{formatApiTime(serverUpdateTime)}</span>
       </div>
       <div className="analog-clock-detailed">
         {numbers.map(num => ( <div key={num} className={`clock-number num${num}`}><span>{num}</span></div> ))}
@@ -340,7 +353,7 @@ const HalfGauge = ({ value, max, color }) => {
   return (
     <div className="gauge-container">
       <svg viewBox="0 0 80 40" style={{ overflow: 'visible' }}>
-        <path d="M 10 40 A 30 30 0 0 1 70 40" fill="none" stroke="#334155" strokeWidth="8" strokeLinecap="round" />
+        <path d="M 10 40 A 30 30 0 0 1 70 40" fill="none" stroke="var(--border-color)" strokeWidth="8" strokeLinecap="round" />
         <path d="M 10 40 A 30 30 0 0 1 70 40" fill="none" stroke={color} strokeWidth="8" strokeLinecap="round" strokeDasharray={Math.PI * 30} strokeDashoffset={strokeDashoffset} style={{ transition: '1s ease-in-out' }} />
       </svg>
     </div>
@@ -388,6 +401,18 @@ function App() {
   
   const [mapBounds, setMapBounds] = useState(null);
   const [activeViewTab, setActiveViewTab] = useState('overview');
+
+  // THEME STATE
+  const [isLightMode, setIsLightMode] = useState(false);
+
+  // Toggle Theme Logic
+  useEffect(() => {
+    if (isLightMode) {
+      document.body.classList.add('light-mode');
+    } else {
+      document.body.classList.remove('light-mode');
+    }
+  }, [isLightMode]);
 
   useEffect(() => {
     axios.get(`https://vayuwatch.onrender.com/api/all-stations?t=${new Date().getTime()}`)
@@ -564,6 +589,13 @@ function App() {
     });
   };
 
+  // Determine chart colors based on theme
+  const gridColor = isLightMode ? "#e2e8f0" : "#334155";
+  const axisColor = isLightMode ? "#64748b" : "#94a3b8";
+  const tooltipBg = isLightMode ? "#ffffff" : "#0f172a";
+  const tooltipBorder = isLightMode ? "#e2e8f0" : "#334155";
+  const tooltipText = isLightMode ? "#0f172a" : "#ffffff";
+
   return (
     <div className="app-container">
       <div className="sidebar">
@@ -597,7 +629,7 @@ function App() {
                     setActiveChart('AQI'); 
                     setActiveViewTab('overview'); 
                   }}
-                  styles={searchStyles}
+                  styles={getSearchStyles(isLightMode)}
                   placeholder="Search station or city..."
                   isSearchable={true}
                 />
@@ -614,7 +646,21 @@ function App() {
             </div>
 
           </div>
-          <LiveClock serverUpdateTime={stationTimestamp} />
+
+          {/* CLOCK AND THEME TOGGLE WRAPPER */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '20px' }}>
+            <LiveClock serverUpdateTime={stationTimestamp} />
+            
+            {/* THEME TOGGLE BUTTON */}
+            <button 
+              className="theme-toggle-btn"
+              onClick={() => setIsLightMode(!isLightMode)}
+              title={isLightMode ? "Switch to Dark Mode" : "Switch to Light Mode"}
+            >
+              {isLightMode ? '🌙' : '☀️'}
+            </button>
+          </div>
+
         </header>
 
         <div className="top-nav">
@@ -630,10 +676,10 @@ function App() {
               <div className="left-column">
                 
                 <div style={{ marginBottom: '5px', padding: '0 10px' }}>
-                  <h2 style={{ marginTop: 0, marginBottom: '8px', fontSize: '18px', color: '#f8fafc', fontWeight: 600 }}>
+                  <h2 style={{ marginTop: 0, marginBottom: '8px', fontSize: '18px', color: 'var(--text-main)', fontWeight: 600 }}>
                     Real-Time Atmospheric Monitoring
                   </h2>
-                  <p style={{ fontSize: '14px', color: '#94a3b8', lineHeight: '1.5', margin: 0 }}>
+                  <p style={{ fontSize: '14px', color: 'var(--text-muted)', lineHeight: '1.5', margin: 0 }}>
                     Welcome to VayuWatch. This interface actively monitors the National Air Quality Index (NAQI) and critical atmospheric pollutants using real-time telemetry from the WAQI Project. Select any parameter below to analyze localized environmental trends.
                   </p>
                 </div>
@@ -661,14 +707,14 @@ function App() {
                 <div className="panel">
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '15px' }}>
                     <h3 style={{ margin: 0 }}>Comprehensive Pollutant Trend</h3>
-                    <div style={{ display: 'flex', backgroundColor: '#0f172a', borderRadius: '8px', padding: '4px', border: '1px solid #334155' }}>
+                    <div style={{ display: 'flex', backgroundColor: 'var(--bg-main)', borderRadius: '8px', padding: '4px', border: '1px solid var(--border-color)' }}>
                       {[6, 12, 24].map(hours => (
                         <button
                           key={hours}
                           onClick={() => setTimeRange(hours)}
                           style={{
-                            background: timeRange === hours ? '#3b82f6' : 'transparent',
-                            color: timeRange === hours ? '#fff' : '#94a3b8',
+                            background: timeRange === hours ? 'var(--accent)' : 'transparent',
+                            color: timeRange === hours ? '#fff' : 'var(--text-muted)',
                             border: 'none',
                             padding: '4px 12px',
                             borderRadius: '6px',
@@ -687,13 +733,13 @@ function App() {
                   <div style={{ height: '300px', width: '100%' }}>
                     <ResponsiveContainer>
                       <LineChart data={filteredHistoryData} margin={{ top: 10, right: 20, left: -20, bottom: 0 }}>
-                        <CartesianGrid strokeDasharray="3 3" stroke="#334155" vertical={false} />
-                        <XAxis dataKey="time" stroke="#94a3b8" tick={{fontSize: 12}} />
-                        <YAxis stroke="#94a3b8" tick={{fontSize: 12}} />
-                        <Tooltip contentStyle={{ backgroundColor: '#0f172a', borderColor: '#334155', color: '#fff' }} />
+                        <CartesianGrid strokeDasharray="3 3" stroke={gridColor} vertical={false} />
+                        <XAxis dataKey="time" stroke={axisColor} tick={{fontSize: 12}} />
+                        <YAxis stroke={axisColor} tick={{fontSize: 12}} />
+                        <Tooltip contentStyle={{ backgroundColor: tooltipBg, borderColor: tooltipBorder, color: tooltipText }} />
                         <Legend wrapperStyle={{ paddingTop: '15px' }} />
                         {Object.keys(pollutants).map((key, index) => (
-                          <Line key={key} type="monotone" dataKey={key} stroke={colors[index % colors.length]} strokeWidth={3} dot={{r: 4, fill: '#0f172a', strokeWidth: 2}} />
+                          <Line key={key} type="monotone" dataKey={key} stroke={colors[index % colors.length]} strokeWidth={3} dot={{r: 4, fill: 'var(--bg-main)', strokeWidth: 2}} />
                         ))}
                       </LineChart>
                     </ResponsiveContainer>
@@ -715,23 +761,23 @@ function App() {
                           <div className="kpi-header">
                             <h4 style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '0 0 15px 0' }}>
                               {name}
-                              {isOffline && <span style={{ color: '#ef4444', fontSize: '9px', background: '#450a0a', padding: '3px 6px', borderRadius: '4px', border: '1px solid #7f1d1d' }}>OFFLINE</span>}
+                              {isOffline && <span style={{ color: '#ef4444', fontSize: '9px', background: isLightMode ? '#fee2e2' : '#450a0a', padding: '3px 6px', borderRadius: '4px', border: '1px solid #7f1d1d' }}>OFFLINE</span>}
                             </h4>
                           </div>
                           <div className="kpi-top-row">
                             <div className="kpi-text">
-                              <h2 style={{ color: isOffline ? '#64748b' : '#f8fafc' }}>
+                              <h2 style={{ color: isOffline ? 'var(--text-muted)' : 'var(--text-main)' }}>
                                 {displayValue} 
                                 {!isOffline && <span className="kpi-unit">iAQI</span>}
                               </h2>
                             </div>
-                            <HalfGauge value={gaugeValue} max={150} color={isOffline ? '#334155' : color} />
+                            <HalfGauge value={gaugeValue} max={150} color={isOffline ? 'var(--border-color)' : color} />
                           </div>
                           
                           {!isOffline ? (
                             <Sparkline currentValue={gaugeValue} color={color} />
                           ) : (
-                            <div style={{ height: '40px', width: '100%', marginTop: '15px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#475569', fontSize: '11px', fontStyle: 'italic' }}>
+                            <div style={{ height: '40px', width: '100%', marginTop: '15px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--border-hover)', fontSize: '11px', fontStyle: 'italic' }}>
                               No historical data
                             </div>
                           )}
@@ -772,10 +818,10 @@ function App() {
                   <div style={{ height: '180px', width: '100%', marginTop: '15px' }}>
                     <ResponsiveContainer>
                       <BarChart data={specificBarHistory} margin={{ top: 5, right: 0, left: -30, bottom: 0 }}>
-                        <CartesianGrid strokeDasharray="3 3" stroke="#334155" vertical={false} />
-                        <XAxis dataKey="time" stroke="#94a3b8" tick={{fontSize: 10}} minTickGap={15} />
-                        <YAxis stroke="#94a3b8" tick={{fontSize: 10}} />
-                        <Tooltip cursor={{fill: '#1e293b'}} contentStyle={{ backgroundColor: '#0f172a', borderColor: '#334155', color: '#fff', fontSize: '12px' }} />
+                        <CartesianGrid strokeDasharray="3 3" stroke={gridColor} vertical={false} />
+                        <XAxis dataKey="time" stroke={axisColor} tick={{fontSize: 10}} minTickGap={15} />
+                        <YAxis stroke={axisColor} tick={{fontSize: 10}} />
+                        <Tooltip cursor={{fill: 'var(--bg-panel)'}} contentStyle={{ backgroundColor: tooltipBg, borderColor: tooltipBorder, color: tooltipText, fontSize: '12px' }} />
                         <Bar dataKey="value" radius={[2, 2, 0, 0]}>
                           {specificBarHistory.map((entry, index) => (<Cell key={`cell-${index}`} fill={getNaqiStatus(entry.value).bg} />))}
                         </Bar>
@@ -786,20 +832,20 @@ function App() {
 
                 <div className="panel">
                   <h3>Active NAAQS Violations</h3>
-                  <p style={{ fontSize: '12px', color: '#94a3b8', marginTop: '-10px', marginBottom: '15px' }}>Parameters exceeding Satisfactory limits.</p>
+                  <p style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '-10px', marginBottom: '15px' }}>Parameters exceeding Satisfactory limits.</p>
                   {activeAlerts.length === 0 ? (
-                    <div style={{ padding: '15px', borderRadius: '8px', backgroundColor: '#064e3b', border: '1px solid #047857', color: '#34d399', textAlign: 'center' }}>
+                    <div style={{ padding: '15px', borderRadius: '8px', backgroundColor: isLightMode ? '#d1fae5' : '#064e3b', border: '1px solid #047857', color: isLightMode ? '#065f46' : '#34d399', textAlign: 'center' }}>
                       <span style={{ fontSize: '20px', display: 'block', marginBottom: '5px' }}>✅</span>All parameters safe.
                     </div>
                   ) : (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
                       {activeAlerts.map(alert => (
-                        <div key={alert.name} style={{ padding: '12px 15px', borderRadius: '8px', backgroundColor: '#0f172a', borderLeft: `4px solid ${alert.severityColor}`, border: `1px solid ${alert.severityColor}40`, display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                        <div key={alert.name} style={{ padding: '12px 15px', borderRadius: '8px', backgroundColor: 'var(--bg-main)', borderLeft: `4px solid ${alert.severityColor}`, border: `1px solid ${alert.severityColor}40`, display: 'flex', flexDirection: 'column', gap: '8px' }}>
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                            <div><span style={{ fontWeight: 'bold', fontSize: '15px' }}>{alert.name} </span><span style={{ color: '#94a3b8', fontSize: '13px' }}>is elevated</span></div>
+                            <div><span style={{ fontWeight: 'bold', fontSize: '15px' }}>{alert.name} </span><span style={{ color: 'var(--text-muted)', fontSize: '13px' }}>is elevated</span></div>
                             <div style={{ fontSize: '18px', fontWeight: 'bold', color: alert.severityColor }}>{alert.value} {alert.unit}</div>
                           </div>
-                          <div style={{ fontSize: '12px', color: '#64748b', display: 'flex', justifyContent: 'space-between' }}>
+                          <div style={{ fontSize: '12px', color: 'var(--text-muted)', display: 'flex', justifyContent: 'space-between' }}>
                             <span>Status: <strong style={{color: alert.severityColor}}>{alert.severityLabel}</strong></span>
                           </div>
                         </div>
@@ -819,7 +865,9 @@ function App() {
                 style={{ height: '100%', width: '100%', minHeight: '450px', position: 'absolute', top: 0, left: 0 }}
               >
                 <TileLayer 
-                  url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png" 
+                  url={isLightMode 
+                    ? "https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png" 
+                    : "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"}
                   attribution="&copy; <a href='https://www.openstreetmap.org/copyright'>OpenStreetMap</a> contributors &copy; <a href='https://carto.com/attributions'>CARTO</a>" 
                 />
                 
@@ -866,8 +914,8 @@ function App() {
           {activeViewTab === 'information' && <InformationView />}
         </div>
         
-        {/* VAYUWATCH AI CHAT NOW RECEIVES THE STATION NAME */}
-        <VayuWatchChat stationUid={selectedUid} stationName={stationName} />
+        {/* VAYUWATCH AI CHAT */}
+        <VayuWatchChat stationUid={selectedUid} stationName={stationName} isLightMode={isLightMode} />
 
         <Analytics />
       </div>
