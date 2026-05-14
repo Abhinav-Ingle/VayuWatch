@@ -5,4 +5,4 @@ requests==2.31.0
 flask-sqlalchemy
 psycopg2-binary
 apscheduler
-google-generativeai
+google-generativeai==0.5.2
