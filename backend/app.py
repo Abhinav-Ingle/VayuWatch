@@ -7,8 +7,6 @@ from flask_sqlalchemy import SQLAlchemy
 from apscheduler.schedulers.background import BackgroundScheduler
 import requests
 import concurrent.futures
-
-# --- Import Google Gemini ---
 import google.generativeai as genai
 
 app = Flask(__name__)
@@ -16,12 +14,10 @@ CORS(app)
 
 TOKEN = "8feccbc6629a9b7af646c94685fcfba8db3f8de2"
 
-# --- CONFIGURE GEMINI AI ---
-genai.configure(api_key=os.environ.get("GEMINI_API_KEY", "YOUR_GEMINI_API_KEY_HERE"))
-# Using the latest, fastest model available on your account
+genai.configure(api_key=os.environ.get("GEMINI_API_KEY", "YAIzaSyA9wyZr_hDUAwKV217JKRjfm1_odEtHiPU"))
 ai_model = genai.GenerativeModel('gemini-2.5-flash')
 
-# --- 1. SUPABASE DATABASE CONFIGURATION ---
+
 DB_URL = "postgresql://postgres.nduransphdvdquudtouz:VayuWatch0810@aws-1-ap-south-1.pooler.supabase.com:5432/postgres"
 app.config['SQLALCHEMY_DATABASE_URI'] = os.environ.get('DATABASE_URL', DB_URL)
 app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
@@ -32,7 +28,6 @@ db = SQLAlchemy(app)
 class AirQualityLog(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     station_uid = db.Column(db.Integer, nullable=False, index=True)
-    # The exact time the sensor recorded the data
     timestamp = db.Column(db.DateTime, default=datetime.utcnow, index=True)
     
     pm25 = db.Column(db.Float, nullable=True)
@@ -49,10 +44,10 @@ class AirQualityLog(db.Model):
 with app.app_context():
     db.create_all()
 
-# --- 3. CUSTOM HARDWARE REGISTRY ---
+
 ACTIVE_CUSTOM_NODES = {}
 
-# --- 4. THE AI CHAT ROUTE ---
+
 @app.route('/api/chat', methods=['POST'])
 def vayuwatch_chat():
     try:
@@ -72,13 +67,13 @@ def vayuwatch_chat():
         
         context_data = ""
         for log in history:
-            # Format time beautifully for the AI
+   
             log_time = log.timestamp.strftime("%I:%M %p")
             
             if station_uid >= 90000:
                 context_data += f"[{log_time}] Overall AQI: {log.pm25 or 50}, Temp: {log.temperature}C, Humidity: {log.humidity}%, Raw Gas: {log.gas_raw}\n"
             else:
-                # Pre-calculate the AQI so the AI doesn't have to do the math
+ 
                 valid_vals = [v for v in [log.pm25, log.pm10, log.no2, log.co, log.so2, log.o3] if v is not None and v > 0]
                 has_pm = (log.pm25 is not None and log.pm25 > 0) or (log.pm10 is not None and log.pm10 > 0)
                 calculated_aqi = max(valid_vals) if len(valid_vals) >= 3 and has_pm else (max(valid_vals) if valid_vals else 0)
@@ -132,7 +127,6 @@ def receive_custom_sensor_data():
 
         new_log = AirQualityLog(
             station_uid=device_uid,
-            # Once your hardware has an RTC, replace this with the time from the JSON payload
             timestamp=datetime.utcnow(),
             temperature=data.get('temperature'),
             humidity=data.get('humidity'),
@@ -224,7 +218,7 @@ def fetch_and_save_all_india_data():
                             iaqi = d.get('iaqi', {})
                             new_log = AirQualityLog(
                                 station_uid=uid,
-                                timestamp=sensor_time, # Saving exact API time to DB
+                                timestamp=sensor_time,
                                 pm25=iaqi.get('pm25', {}).get('v'),
                                 pm10=iaqi.get('pm10', {}).get('v'),
                                 co=iaqi.get('co', {}).get('v'),
