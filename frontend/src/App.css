@@ -348,3 +348,106 @@ body {
   background-color: var(--bg-main); color: var(--text-muted); border: 1px solid var(--border-color);
   padding: 6px 10px; border-radius: 6px; font-size: 12px; cursor: pointer;
 }
+
+
+
+
+
+
+
+/* --- CENTRALIZED EXPORT MODAL --- */
+.export-modal-overlay {
+  position: fixed; top: 0; left: 0; right: 0; bottom: 0;
+  background-color: rgba(0, 0, 0, 0.6); backdrop-filter: blur(4px);
+  display: flex; justify-content: center; align-items: center; z-index: 9999;
+}
+
+.export-modal {
+  background-color: var(--bg-panel); border: 1px solid var(--border-color);
+  border-radius: 16px; width: 340px; padding: 25px; box-shadow: 0 20px 40px var(--map-shadow);
+  display: flex; flex-direction: column; gap: 20px; animation: modalSlideIn 0.3s ease-out;
+}
+
+@keyframes modalSlideIn {
+  from { opacity: 0; transform: translateY(20px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.export-modal-header h3 {
+  margin: 0; font-size: 18px; color: var(--text-main); display: flex; align-items: center; gap: 8px;
+}
+
+.export-modal-section {
+  display: flex; flex-direction: column; gap: 8px;
+}
+.export-modal-section label {
+  font-size: 12px; font-weight: 700; color: var(--text-muted); text-transform: uppercase;
+}
+
+.export-format-toggles {
+  display: flex; gap: 10px;
+}
+.format-btn {
+  flex: 1; padding: 10px; border-radius: 8px; font-size: 14px; font-weight: 600;
+  background-color: var(--bg-main); border: 1px solid var(--border-color); color: var(--text-main); cursor: pointer; transition: 0.2s;
+}
+.format-btn.active {
+  background-color: rgba(59, 130, 246, 0.1); border-color: var(--accent); color: var(--accent);
+}
+
+.export-date-row {
+  display: flex; gap: 10px; position: relative;
+}
+.date-picker-btn {
+  flex: 1; padding: 10px; border-radius: 8px; font-size: 13px;
+  background-color: var(--bg-input); border: 1px solid var(--border-hover); color: var(--text-main);
+  cursor: pointer; text-align: left; display: flex; flex-direction: column; gap: 2px;
+}
+.date-picker-btn:hover { border-color: var(--accent); }
+.date-picker-btn span { color: var(--text-muted); font-size: 10px; text-transform: uppercase; }
+
+.export-actions {
+  display: flex; gap: 10px; margin-top: 5px;
+}
+.btn-cancel {
+  flex: 1; padding: 12px; border-radius: 8px; font-size: 14px; font-weight: 600;
+  background-color: var(--bg-main); border: 1px solid var(--border-color); color: var(--text-muted); cursor: pointer;
+}
+.btn-cancel:hover { color: var(--text-main); background-color: var(--border-hover); }
+
+.btn-download {
+  flex: 1; padding: 12px; border-radius: 8px; font-size: 14px; font-weight: 700;
+  background-color: var(--accent); border: none; color: white; cursor: pointer;
+}
+.btn-download:hover { filter: brightness(1.1); }
+.btn-download:disabled { background-color: var(--border-color); color: var(--text-muted); cursor: not-allowed; }
+
+/* Calendar Popover logic attached to Modal */
+.modal-calendar-popover {
+  position: absolute; top: 55px; left: 0; width: 100%;
+  background-color: var(--bg-panel); border: 1px solid var(--border-color); border-radius: 12px;
+  padding: 15px; box-shadow: 0 10px 25px var(--map-shadow); z-index: 10000; box-sizing: border-box;
+}
+
+.calendar-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+.calendar-header span { font-weight: 700; font-size: 14px; color: var(--text-main); }
+.calendar-header button { background: none; border: none; color: var(--text-muted); cursor: pointer; font-size: 14px; }
+.calendar-header button:hover { color: var(--text-main); }
+
+.calendar-days-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; text-align: center; }
+.calendar-day-label { font-size: 10px; font-weight: 700; color: var(--text-muted); padding-bottom: 5px; }
+
+.calendar-day-cell {
+  aspect-ratio: 1; display: flex; align-items: center; justify-content: center;
+  font-size: 12px; border-radius: 6px; cursor: pointer; color: var(--text-main); background: none; border: none;
+}
+.calendar-day-cell:hover:not(:disabled) { background-color: var(--border-hover); }
+.calendar-day-cell:disabled { opacity: 0.2; cursor: not-allowed; }
+
+.calendar-day-has-data {
+  background-color: #22c55e !important; color: white !important; font-weight: 700;
+}
+.calendar-day-selected {
+  background-color: var(--accent) !important; color: white !important; font-weight: 700;
+  box-shadow: 0 0 0 2px var(--bg-panel), 0 0 0 3px var(--accent) !important; z-index: 2;
+}

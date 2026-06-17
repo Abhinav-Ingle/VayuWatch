@@ -312,12 +312,15 @@ function App() {
   const [activeViewTab, setActiveViewTab] = useState('overview');
   const [isLightMode, setIsLightMode] = useState(false);
 
-  // Calendar & Custom Export states
-  const [pickingDate, setPickingDate] = useState(null); // 'start', 'end', or null
+  // Modal & Export States
+  const [showExportModal, setShowExportModal] = useState(false);
+  const [exportFormat, setExportFormat] = useState('csv'); // 'csv' or 'pdf'
   const [availableDates, setAvailableDates] = useState([]);
+  const [pickingDate, setPickingDate] = useState(null); // 'start', 'end', or null
   const [calendarMonth, setCalendarMonth] = useState(new Date());
   const [rangeStart, setRangeStart] = useState(null);
   const [rangeEnd, setRangeEnd] = useState(null);
+  const [isDownloading, setIsDownloading] = useState(false);
 
   useEffect(() => {
     if (isLightMode) document.body.classList.add('light-mode');
@@ -342,11 +345,7 @@ function App() {
       if (isInitialLoad) setLoadingDetails(true);
       
       const fetchLive = axios.get(`https://vayuwatch.onrender.com/api/station/${selectedUid}`);
-      let historyUrl = `https://vayuwatch.onrender.com/api/station/${selectedUid}/history`;
-      if (rangeStart && rangeEnd) {
-        historyUrl += `?start=${rangeStart}&end=${rangeEnd}`;
-      }
-      const fetchHistory = axios.get(historyUrl);
+      const fetchHistory = axios.get(`https://vayuwatch.onrender.com/api/station/${selectedUid}/history`);
 
       Promise.all([fetchLive, fetchHistory])
         .then(([liveRes, historyRes]) => {
@@ -360,7 +359,7 @@ function App() {
           if (isInitialLoad) { setLoadingDetails(false); setHistoryData([]); }
         });
 
-      // Fetch available dates for the calendar
+      // Fetch available dates for the export calendar
       axios.get(`https://vayuwatch.onrender.com/api/station/${selectedUid}/available-dates`)
         .then(res => {
           if (res.data.status === "success") setAvailableDates(res.data.available_dates);
@@ -371,25 +370,76 @@ function App() {
     const refreshTimer = setInterval(() => { fetchStationData(false); }, 30000); 
     return () => clearInterval(refreshTimer);
 
-  }, [selectedUid, rangeStart, rangeEnd]);
+  }, [selectedUid]);
 
-  const handleFetchCustomRange = () => {
+  // Handle the unified download process directly from the Modal
+  const handleExecuteDownload = async () => {
     if (!rangeStart || !rangeEnd) {
-      alert("Please select both a start and an end date.");
+      alert("Please select both a start and end date.");
       return;
     }
-    setLoadingDetails(true);
-    setPickingDate(null);
+    
+    setIsDownloading(true);
+    
+    try {
+      // Fetch the specific custom chunk from the backend for the export
+      const res = await axios.get(`https://vayuwatch.onrender.com/api/station/${selectedUid}/history?start=${rangeStart}&end=${rangeEnd}`);
+      const exportData = res.data.data;
 
-    axios.get(`https://vayuwatch.onrender.com/api/station/${selectedUid}/history?start=${rangeStart}&end=${rangeEnd}`)
-      .then(res => {
-        if (res.data.status === "success") setHistoryData(res.data.data);
-        setLoadingDetails(false);
-      })
-      .catch(() => setLoadingDetails(false));
+      if (!exportData || exportData.length === 0) {
+        alert("No data available for the selected dates.");
+        setIsDownloading(false);
+        return;
+      }
+
+      if (exportFormat === 'csv') {
+        const headers = ["Time", "AQI", "PM2.5", "PM10", "NO2", "CO", "SO2", "OZONE", "Temperature", "Humidity"];
+        const csvRows = exportData.map(row => {
+          return [row.time, row.AQI, row['PM2.5'], row.PM10, row.NO2, row.CO, row.SO2, row.OZONE, row.TEMPERATURE || 'NA', row.HUMIDITY || 'NA'].join(',');
+        });
+        const csvContent = [headers.join(','), ...csvRows].join('\n');
+        const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.setAttribute('download', `VayuWatch_${stationName?.replace(/\s+/g, '_')}_${rangeStart}_to_${rangeEnd}.csv`);
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+
+      } else {
+        const doc = new jsPDF();
+        doc.setFontSize(18); doc.setTextColor(59, 130, 246);
+        doc.text("VayuWatch Air Quality Report", 14, 20);
+        doc.setFontSize(11); doc.setTextColor(50, 50, 50);
+        doc.text(`Station: ${stationName}`, 14, 30);
+        doc.text(`Range: ${rangeStart} to ${rangeEnd}`, 14, 37);
+
+        const tableColumn = ["Time", "AQI", "PM2.5", "PM10", "NO2", "CO", "SO2", "O3", "Temp", "Hum"];
+        const tableRows = exportData.map(row => [
+          row.time, row.AQI || "-", row['PM2.5'] || "-", row.PM10 || "-", row.NO2 || "-", row.CO || "-", row.SO2 || "-", row.OZONE || "-", 
+          row.TEMPERATURE ? `${row.TEMPERATURE}°C` : "-", row.HUMIDITY ? `${row.HUMIDITY}%` : "-"
+        ]);
+
+        doc.autoTable({
+          head: [tableColumn], body: tableRows, startY: 45, theme: 'striped',
+          styles: { fontSize: 9, halign: 'center' }, headStyles: { fillColor: [59, 130, 246], textColor: 255 }
+        });
+        doc.save(`VayuWatch_${stationName?.replace(/\s+/g, '_')}_${rangeStart}_to_${rangeEnd}.pdf`);
+      }
+
+      setShowExportModal(false);
+      setRangeStart(null);
+      setRangeEnd(null);
+      
+    } catch (error) {
+      alert("Failed to fetch data for export.");
+    }
+    
+    setIsDownloading(false);
   };
 
-  const renderCalendarCells = () => {
+  const renderModalCalendar = () => {
     const year = calendarMonth.getFullYear();
     const month = calendarMonth.getMonth();
     const firstDayIndex = new Date(year, month, 1).getDay();
@@ -408,14 +458,17 @@ function App() {
       cells.push(
         <button
           key={day}
+          disabled={!hasData}
           className={`calendar-day-cell ${hasData ? 'calendar-day-has-data' : ''} ${isSelected ? 'calendar-day-selected' : ''}`}
           onClick={() => {
             if (pickingDate === 'start') {
-              setRangeStart(dateString);
-              setPickingDate(null);
+              setRangeStart(dateString); setPickingDate(null);
             } else if (pickingDate === 'end') {
-              setRangeEnd(dateString);
-              setPickingDate(null);
+              if (rangeStart && new Date(dateString) < new Date(rangeStart)) {
+                alert("End date cannot be before start date!");
+              } else {
+                setRangeEnd(dateString); setPickingDate(null);
+              }
             }
           }}
         >
@@ -424,51 +477,6 @@ function App() {
       );
     }
     return cells;
-  };
-
-  const handleDownloadCSV = () => {
-    if (!historyData || historyData.length === 0) {
-      alert("No data available to download.");
-      return;
-    }
-    const headers = ["Time", "AQI", "PM2.5", "PM10", "NO2", "CO", "SO2", "OZONE", "Temperature", "Humidity"];
-    const csvRows = historyData.map(row => {
-      return [row.time, row.AQI, row['PM2.5'], row.PM10, row.NO2, row.CO, row.SO2, row.OZONE, row.TEMPERATURE || 'NA', row.HUMIDITY || 'NA'].join(',');
-    });
-    const csvContent = [headers.join(','), ...csvRows].join('\n');
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.setAttribute('download', `VayuWatch_${stationName?.replace(/\s+/g, '_')}_History.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-  };
-
-  const handleDownloadPDF = () => {
-    if (!historyData || historyData.length === 0) {
-      alert("No data available to download.");
-      return;
-    }
-    const doc = new jsPDF();
-    doc.setFontSize(18); doc.setTextColor(59, 130, 246);
-    doc.text("VayuWatch Air Quality Report", 14, 20);
-    doc.setFontSize(11); doc.setTextColor(50, 50, 50);
-    doc.text(`Station: ${stationName}`, 14, 30);
-    doc.text(`Generated on: ${new Date().toLocaleString()}`, 14, 37);
-
-    const tableColumn = ["Time", "AQI", "PM2.5", "PM10", "NO2", "CO", "SO2", "O3", "Temp", "Hum"];
-    const tableRows = historyData.map(row => [
-      row.time, row.AQI || "-", row['PM2.5'] || "-", row.PM10 || "-", row.NO2 || "-", row.CO || "-", row.SO2 || "-", row.OZONE || "-", 
-      row.TEMPERATURE ? `${row.TEMPERATURE}°C` : "-", row.HUMIDITY ? `${row.HUMIDITY}%` : "-"
-    ]);
-
-    doc.autoTable({
-      head: [tableColumn], body: tableRows, startY: 45, theme: 'striped',
-      styles: { fontSize: 9, halign: 'center' }, headStyles: { fillColor: [59, 130, 246], textColor: 255 }
-    });
-    doc.save(`VayuWatch_${stationName?.replace(/\s+/g, '_')}_Report.pdf`);
   };
 
   const handleLocateMe = () => {
@@ -533,7 +541,8 @@ function App() {
       comprehensiveData = [singlePoint];
   }
 
-  const filteredHistoryData = (rangeStart && rangeEnd) ? comprehensiveData : comprehensiveData.slice(-timeRange);
+  // Live dashboard only shows the rolling X hours view
+  const filteredHistoryData = comprehensiveData.slice(-timeRange);
 
   let specificChartTitle = activeChart;
   let specificChartValue = aqi;
@@ -569,6 +578,82 @@ function App() {
 
   return (
     <div className="app-container">
+      {/* THE EXPORT MODAL POPUP */}
+      {showExportModal && (
+        <div className="export-modal-overlay">
+          <div className="export-modal">
+            <div className="export-modal-header">
+              <h3>⬇️ Download Station Data</h3>
+            </div>
+            
+            <div className="export-modal-section">
+              <label>1. Select Format</label>
+              <div className="export-format-toggles">
+                <button 
+                  className={`format-btn ${exportFormat === 'csv' ? 'active' : ''}`}
+                  onClick={() => setExportFormat('csv')}
+                >CSV Spreadsheet</button>
+                <button 
+                  className={`format-btn ${exportFormat === 'pdf' ? 'active' : ''}`}
+                  onClick={() => setExportFormat('pdf')}
+                >PDF Report</button>
+              </div>
+            </div>
+
+            <div className="export-modal-section" style={{position: 'relative'}}>
+              <label>2. Select Date Range</label>
+              <div className="export-date-row">
+                <button 
+                  className="date-picker-btn"
+                  style={{borderColor: pickingDate === 'start' ? 'var(--accent)' : 'var(--border-hover)'}}
+                  onClick={() => setPickingDate(pickingDate === 'start' ? null : 'start')}
+                >
+                  <span>Start Date</span>
+                  {rangeStart || 'YYYY-MM-DD'}
+                </button>
+                <button 
+                  className="date-picker-btn"
+                  style={{borderColor: pickingDate === 'end' ? 'var(--accent)' : 'var(--border-hover)'}}
+                  onClick={() => setPickingDate(pickingDate === 'end' ? null : 'end')}
+                >
+                  <span>End Date</span>
+                  {rangeEnd || 'YYYY-MM-DD'}
+                </button>
+              </div>
+
+              {/* CALENDAR POPOVER (Positioned over the modal) */}
+              {pickingDate && (
+                <div className="modal-calendar-popover">
+                  <div className="calendar-header">
+                    <button onClick={() => setCalendarMonth(new Date(calendarMonth.setMonth(calendarMonth.getMonth() - 1)))}>◀</button>
+                    <span>{calendarMonth.toLocaleString('default', { month: 'long', year: 'numeric' })}</span>
+                    <button onClick={() => setCalendarMonth(new Date(calendarMonth.setMonth(calendarMonth.getMonth() + 1)))}>▶</button>
+                  </div>
+                  <div className="calendar-days-grid">
+                    {['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].map(d => (<div key={d} className="calendar-day-label">{d}</div>))}
+                    {renderModalCalendar()}
+                  </div>
+                  <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '10px', textAlign: 'center' }}>
+                    Select <b>{pickingDate === 'start' ? 'Start Date' : 'End Date'}</b>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="export-actions">
+              <button className="btn-cancel" onClick={() => { setShowExportModal(false); setPickingDate(null); setRangeStart(null); setRangeEnd(null); }}>Cancel</button>
+              <button 
+                className="btn-download" 
+                onClick={handleExecuteDownload}
+                disabled={!rangeStart || !rangeEnd || isDownloading}
+              >
+                {isDownloading ? 'Generating...' : 'Download File'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <div className="sidebar"><div style={{ cursor: 'pointer', transition: 'transform 0.2s', ':hover': { transform: 'scale(1.05)' } }}><img src={logo} alt="VayuWatch Logo" style={{ width: '46px', height: '46px' }} /></div></div>
       <div className="main-content">
         <header className="header">
@@ -616,71 +701,30 @@ function App() {
                 </div>
 
                 <div className="panel">
-                  {/* --- INTEGRATED CALENDAR & EXPORT HEADER --- */}
+                  {/* --- COMPACT DOWNLOAD BUTTON HEADER --- */}
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '15px', flexWrap: 'wrap', gap: '10px' }}>
                     <h3 style={{ margin: 0 }}>Comprehensive Pollutant Trend</h3>
                     
                     <div style={{ display: 'flex', gap: '15px', alignItems: 'center' }}>
                       
-                      {/* --- CUSTOM DATE RANGE PICKER --- */}
-                      <div style={{ display: 'flex', gap: '5px', alignItems: 'center', backgroundColor: 'var(--bg-main)', padding: '4px', borderRadius: '8px', border: '1px solid var(--border-color)', position: 'relative' }}>
-                        <button 
-                          onClick={() => setPickingDate(pickingDate === 'start' ? null : 'start')}
-                          style={{ background: pickingDate === 'start' ? 'var(--border-hover)' : 'transparent', color: 'var(--text-main)', border: 'none', padding: '4px 10px', borderRadius: '6px', fontSize: '12px', fontWeight: '600', cursor: 'pointer' }}
-                        >
-                          Start: <span style={{ color: rangeStart ? 'var(--accent)' : 'var(--text-muted)' }}>{rangeStart || 'Select'}</span>
-                        </button>
-                        
-                        <span style={{color: 'var(--text-muted)', fontSize: '12px'}}>→</span>
+                      <button 
+                        onClick={() => setShowExportModal(true)}
+                        style={{ background: 'transparent', color: 'var(--text-main)', border: '1px solid var(--border-color)', padding: '5px 12px', borderRadius: '6px', fontSize: '12px', fontWeight: '600', cursor: 'pointer', transition: '0.2s' }}
+                        onMouseOver={(e) => { e.currentTarget.style.borderColor = 'var(--accent)'; e.currentTarget.style.color = 'var(--accent)'; }}
+                        onMouseOut={(e) => { e.currentTarget.style.borderColor = 'var(--border-color)'; e.currentTarget.style.color = 'var(--text-main)'; }}
+                      >
+                        ⬇️ Download Data
+                      </button>
 
-                        <button 
-                          onClick={() => setPickingDate(pickingDate === 'end' ? null : 'end')}
-                          style={{ background: pickingDate === 'end' ? 'var(--border-hover)' : 'transparent', color: 'var(--text-main)', border: 'none', padding: '4px 10px', borderRadius: '6px', fontSize: '12px', fontWeight: '600', cursor: 'pointer' }}
-                        >
-                          End: <span style={{ color: rangeEnd ? 'var(--accent)' : 'var(--text-muted)' }}>{rangeEnd || 'Select'}</span>
-                        </button>
-
-                        <button 
-                          onClick={handleFetchCustomRange}
-                          style={{ background: 'var(--accent)', color: 'white', border: 'none', padding: '4px 12px', borderRadius: '6px', fontSize: '12px', fontWeight: 'bold', cursor: 'pointer', marginLeft: '5px' }}
-                        >
-                          Apply
-                        </button>
-
-                        {/* SHARED CALENDAR POPOVER */}
-                        {pickingDate && (
-                          <div className="calendar-popover" style={{ top: '35px', right: '50px' }}>
-                            <div className="calendar-header">
-                              <button onClick={() => setCalendarMonth(new Date(calendarMonth.setMonth(calendarMonth.getMonth() - 1)))}>◀</button>
-                              <span>{calendarMonth.toLocaleString('default', { month: 'long', year: 'numeric' })}</span>
-                              <button onClick={() => setCalendarMonth(new Date(calendarMonth.setMonth(calendarMonth.getMonth() + 1)))}>▶</button>
-                            </div>
-                            <div className="calendar-days-grid">
-                              {['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].map(d => (<div key={d} className="calendar-day-label">{d}</div>))}
-                              {renderCalendarCells()}
-                            </div>
-                            <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '10px', textAlign: 'center' }}>
-                              Select <b>{pickingDate === 'start' ? 'Start Date' : 'End Date'}</b>
-                            </div>
-                          </div>
-                        )}
-                      </div>
-
-                      {/* EXPORT BUTTONS */}
-                      <div style={{ display: 'flex', gap: '8px' }}>
-                        <button onClick={handleDownloadCSV} className="calendar-btn-secondary" style={{padding: '5px 12px', borderRadius: '6px', fontSize: '12px', fontWeight: '600', border: '1px solid var(--border-color)', color: 'var(--text-main)', cursor: 'pointer'}}>⬇️ CSV</button>
-                        <button onClick={handleDownloadPDF} className="calendar-btn-secondary" style={{padding: '5px 12px', borderRadius: '6px', fontSize: '12px', fontWeight: '600', border: '1px solid var(--border-color)', color: 'var(--text-main)', cursor: 'pointer'}}>⬇️ PDF</button>
-                      </div>
-
-                      {/* TIME RANGE QUICK LINKS */}
+                      {/* TIME RANGE QUICK LINKS (6h, 12h, 24h) */}
                       <div style={{ display: 'flex', backgroundColor: 'var(--bg-main)', borderRadius: '8px', padding: '4px', border: '1px solid var(--border-color)' }}>
                         {[6, 12, 24].map(hours => (
                           <button
                             key={hours}
-                            onClick={() => { setRangeStart(null); setRangeEnd(null); setTimeRange(hours); }}
+                            onClick={() => setTimeRange(hours)}
                             style={{
-                              background: timeRange === hours && !rangeStart ? 'var(--accent)' : 'transparent',
-                              color: timeRange === hours && !rangeStart ? '#fff' : 'var(--text-muted)',
+                              background: timeRange === hours ? 'var(--accent)' : 'transparent',
+                              color: timeRange === hours ? '#fff' : 'var(--text-muted)',
                               border: 'none', padding: '4px 12px', borderRadius: '6px', fontSize: '12px', fontWeight: '600', cursor: 'pointer'
                             }}
                           >
@@ -740,7 +784,7 @@ function App() {
                 </div>
 
                 <div className="panel">
-                  <h3><span>{specificChartTitle} Trend ({rangeStart ? 'Custom Range' : timeRange + 'h'})</span><span style={{color: getNaqiStatus(specificChartValue).bg, fontSize: '14px', float: 'right'}}>{specificChartValue} {isAqiChart ? '' : 'Index'}</span></h3>
+                  <h3><span>{specificChartTitle} Trend ({timeRange}h)</span><span style={{color: getNaqiStatus(specificChartValue).bg, fontSize: '14px', float: 'right'}}>{specificChartValue} {isAqiChart ? '' : 'Index'}</span></h3>
                   <div style={{ height: '180px', width: '100%', marginTop: '15px' }}>
                     <ResponsiveContainer>
                       <BarChart data={specificBarHistory} margin={{ top: 5, right: 0, left: -30, bottom: 0 }}>
