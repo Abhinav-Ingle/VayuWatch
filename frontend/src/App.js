@@ -6,8 +6,8 @@ import { MapContainer, TileLayer, Marker, Popup, useMap} from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
 import { Analytics } from "@vercel/analytics/react"
 import L from 'leaflet';
-import { jsPDF } from 'jspdf';
-import 'jspdf-autotable';
+import jsPDF from 'jspdf';
+import autoTable from 'jspdf-autotable';
 import './App.css';
 import logo from './logo.png';
 
@@ -314,9 +314,9 @@ function App() {
 
   // Modal & Export States
   const [showExportModal, setShowExportModal] = useState(false);
-  const [exportFormat, setExportFormat] = useState('csv'); // 'csv' or 'pdf'
+  const [exportFormat, setExportFormat] = useState('csv'); 
   const [availableDates, setAvailableDates] = useState([]);
-  const [pickingDate, setPickingDate] = useState(null); // 'start', 'end', or null
+  const [pickingDate, setPickingDate] = useState(null); 
   const [calendarMonth, setCalendarMonth] = useState(new Date());
   const [rangeStart, setRangeStart] = useState(null);
   const [rangeEnd, setRangeEnd] = useState(null);
@@ -425,11 +425,13 @@ function App() {
           ]
         });
 
-        doc.autoTable({
+        // Use EXPLICIT autoTable function call to prevent freeze
+        autoTable(doc, {
           head: [tableColumn], body: tableRows, startY: 45, theme: 'striped',
           styles: { fontSize: 8, halign: 'center', cellPadding: 2 },
           headStyles: { fillColor: [59, 130, 246], textColor: 255 }
         });
+        
         doc.save(`VayuWatch_${stationName?.replace(/\s+/g, '_')}_${rangeStart}_to_${rangeEnd}.pdf`);
       }
 
@@ -451,7 +453,7 @@ function App() {
     const totalDays = new Date(year, month + 1, 0).getDate();
     const cells = [];
     
-    // THIS FIXES THE ALIGNMENT ISSUE BY MAKING THE EMPTY CELLS REAL GRID ITEMS
+    // EXPLICIT className required for CSS Grid alignment
     for (let i = 0; i < firstDayIndex; i++) { 
       cells.push(<div key={`empty-${i}`} className="calendar-day-cell" style={{visibility: 'hidden'}} />); 
     }
@@ -548,7 +550,6 @@ function App() {
       comprehensiveData = [singlePoint];
   }
 
-  // Live dashboard only shows the rolling X hours view
   const filteredHistoryData = comprehensiveData.slice(-timeRange);
 
   let specificChartTitle = activeChart;
@@ -628,7 +629,7 @@ function App() {
                 </button>
               </div>
 
-              {/* CALENDAR POPOVER (Positioned over the modal) */}
+              {/* CALENDAR POPOVER */}
               {pickingDate && (
                 <div className="modal-calendar-popover">
                   <div className="calendar-header">
@@ -708,12 +709,10 @@ function App() {
                 </div>
 
                 <div className="panel">
-                  {/* --- COMPACT DOWNLOAD BUTTON HEADER --- */}
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '15px', flexWrap: 'wrap', gap: '10px' }}>
                     <h3 style={{ margin: 0 }}>Comprehensive Pollutant Trend</h3>
                     
                     <div style={{ display: 'flex', gap: '15px', alignItems: 'center' }}>
-                      
                       <button 
                         onClick={() => setShowExportModal(true)}
                         style={{ background: 'transparent', color: 'var(--text-main)', border: '1px solid var(--border-color)', padding: '5px 12px', borderRadius: '6px', fontSize: '12px', fontWeight: '600', cursor: 'pointer', transition: '0.2s' }}
@@ -723,7 +722,6 @@ function App() {
                         ⬇️ Download Data
                       </button>
 
-                      {/* TIME RANGE QUICK LINKS (6h, 12h, 24h) */}
                       <div style={{ display: 'flex', backgroundColor: 'var(--bg-main)', borderRadius: '8px', padding: '4px', border: '1px solid var(--border-color)' }}>
                         {[6, 12, 24].map(hours => (
                           <button
