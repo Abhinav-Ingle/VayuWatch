@@ -313,7 +313,7 @@ function App() {
   const [isLightMode, setIsLightMode] = useState(false);
 
   // Calendar & Custom Export states
-  const [showCalendar, setShowCalendar] = useState(false);
+  const [pickingDate, setPickingDate] = useState(null); // 'start', 'end', or null
   const [availableDates, setAvailableDates] = useState([]);
   const [calendarMonth, setCalendarMonth] = useState(new Date());
   const [rangeStart, setRangeStart] = useState(null);
@@ -342,7 +342,6 @@ function App() {
       if (isInitialLoad) setLoadingDetails(true);
       
       const fetchLive = axios.get(`https://vayuwatch.onrender.com/api/station/${selectedUid}`);
-      // Only fetch default history if custom range is not set
       let historyUrl = `https://vayuwatch.onrender.com/api/station/${selectedUid}/history`;
       if (rangeStart && rangeEnd) {
         historyUrl += `?start=${rangeStart}&end=${rangeEnd}`;
@@ -372,7 +371,7 @@ function App() {
     const refreshTimer = setInterval(() => { fetchStationData(false); }, 30000); 
     return () => clearInterval(refreshTimer);
 
-  }, [selectedUid, rangeStart, rangeEnd]); // Re-run if custom range is applied
+  }, [selectedUid, rangeStart, rangeEnd]);
 
   const handleFetchCustomRange = () => {
     if (!rangeStart || !rangeEnd) {
@@ -380,7 +379,7 @@ function App() {
       return;
     }
     setLoadingDetails(true);
-    setShowCalendar(false);
+    setPickingDate(null);
 
     axios.get(`https://vayuwatch.onrender.com/api/station/${selectedUid}/history?start=${rangeStart}&end=${rangeEnd}`)
       .then(res => {
@@ -398,21 +397,25 @@ function App() {
     const cells = [];
     
     for (let i = 0; i < firstDayIndex; i++) { cells.push(<div key={`empty-${i}`} />); }
+    
     for (let day = 1; day <= totalDays; day++) {
       const dateString = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
       const hasData = availableDates.includes(dateString);
-      const isSelected = rangeStart === dateString || rangeEnd === dateString;
+      const isSelected = (pickingDate === 'start' && rangeStart === dateString) || 
+                         (pickingDate === 'end' && rangeEnd === dateString) ||
+                         (rangeStart === dateString) || (rangeEnd === dateString);
       
       cells.push(
         <button
           key={day}
           className={`calendar-day-cell ${hasData ? 'calendar-day-has-data' : ''} ${isSelected ? 'calendar-day-selected' : ''}`}
           onClick={() => {
-            if (!rangeStart || (rangeStart && rangeEnd)) {
-              setRangeStart(dateString); setRangeEnd(null);
-            } else if (rangeStart && !rangeEnd) {
-              if (new Date(dateString) >= new Date(rangeStart)) setRangeEnd(dateString);
-              else setRangeStart(dateString);
+            if (pickingDate === 'start') {
+              setRangeStart(dateString);
+              setPickingDate(null);
+            } else if (pickingDate === 'end') {
+              setRangeEnd(dateString);
+              setPickingDate(null);
             }
           }}
         >
@@ -530,7 +533,6 @@ function App() {
       comprehensiveData = [singlePoint];
   }
 
-  // If a custom range is set, show all data. If not, slice by the selected timeRange buttons (6h, 12h, 24h).
   const filteredHistoryData = (rangeStart && rangeEnd) ? comprehensiveData : comprehensiveData.slice(-timeRange);
 
   let specificChartTitle = activeChart;
@@ -618,39 +620,59 @@ function App() {
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '15px', flexWrap: 'wrap', gap: '10px' }}>
                     <h3 style={{ margin: 0 }}>Comprehensive Pollutant Trend</h3>
                     
-                    <div style={{ display: 'flex', gap: '15px', alignItems: 'center', position: 'relative' }}>
-                      <div style={{ display: 'flex', gap: '8px' }}>
+                    <div style={{ display: 'flex', gap: '15px', alignItems: 'center' }}>
+                      
+                      {/* --- CUSTOM DATE RANGE PICKER --- */}
+                      <div style={{ display: 'flex', gap: '5px', alignItems: 'center', backgroundColor: 'var(--bg-main)', padding: '4px', borderRadius: '8px', border: '1px solid var(--border-color)', position: 'relative' }}>
                         <button 
-                          onClick={() => setShowCalendar(!showCalendar)}
-                          style={{ background: 'var(--bg-main)', color: 'var(--text-main)', border: '1px solid var(--border-color)', padding: '5px 12px', borderRadius: '6px', fontSize: '12px', fontWeight: '600', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '5px' }}
+                          onClick={() => setPickingDate(pickingDate === 'start' ? null : 'start')}
+                          style={{ background: pickingDate === 'start' ? 'var(--border-hover)' : 'transparent', color: 'var(--text-main)', border: 'none', padding: '4px 10px', borderRadius: '6px', fontSize: '12px', fontWeight: '600', cursor: 'pointer' }}
                         >
-                          📅 Date Filter {rangeStart ? '(Active)' : ''}
+                          Start: <span style={{ color: rangeStart ? 'var(--accent)' : 'var(--text-muted)' }}>{rangeStart || 'Select'}</span>
                         </button>
+                        
+                        <span style={{color: 'var(--text-muted)', fontSize: '12px'}}>→</span>
+
+                        <button 
+                          onClick={() => setPickingDate(pickingDate === 'end' ? null : 'end')}
+                          style={{ background: pickingDate === 'end' ? 'var(--border-hover)' : 'transparent', color: 'var(--text-main)', border: 'none', padding: '4px 10px', borderRadius: '6px', fontSize: '12px', fontWeight: '600', cursor: 'pointer' }}
+                        >
+                          End: <span style={{ color: rangeEnd ? 'var(--accent)' : 'var(--text-muted)' }}>{rangeEnd || 'Select'}</span>
+                        </button>
+
+                        <button 
+                          onClick={handleFetchCustomRange}
+                          style={{ background: 'var(--accent)', color: 'white', border: 'none', padding: '4px 12px', borderRadius: '6px', fontSize: '12px', fontWeight: 'bold', cursor: 'pointer', marginLeft: '5px' }}
+                        >
+                          Apply
+                        </button>
+
+                        {/* SHARED CALENDAR POPOVER */}
+                        {pickingDate && (
+                          <div className="calendar-popover" style={{ top: '35px', right: '50px' }}>
+                            <div className="calendar-header">
+                              <button onClick={() => setCalendarMonth(new Date(calendarMonth.setMonth(calendarMonth.getMonth() - 1)))}>◀</button>
+                              <span>{calendarMonth.toLocaleString('default', { month: 'long', year: 'numeric' })}</span>
+                              <button onClick={() => setCalendarMonth(new Date(calendarMonth.setMonth(calendarMonth.getMonth() + 1)))}>▶</button>
+                            </div>
+                            <div className="calendar-days-grid">
+                              {['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].map(d => (<div key={d} className="calendar-day-label">{d}</div>))}
+                              {renderCalendarCells()}
+                            </div>
+                            <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '10px', textAlign: 'center' }}>
+                              Select <b>{pickingDate === 'start' ? 'Start Date' : 'End Date'}</b>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* EXPORT BUTTONS */}
+                      <div style={{ display: 'flex', gap: '8px' }}>
                         <button onClick={handleDownloadCSV} className="calendar-btn-secondary" style={{padding: '5px 12px', borderRadius: '6px', fontSize: '12px', fontWeight: '600', border: '1px solid var(--border-color)', color: 'var(--text-main)', cursor: 'pointer'}}>⬇️ CSV</button>
                         <button onClick={handleDownloadPDF} className="calendar-btn-secondary" style={{padding: '5px 12px', borderRadius: '6px', fontSize: '12px', fontWeight: '600', border: '1px solid var(--border-color)', color: 'var(--text-main)', cursor: 'pointer'}}>⬇️ PDF</button>
                       </div>
 
-                      {showCalendar && (
-                        <div className="calendar-popover">
-                          <div className="calendar-header">
-                            <button onClick={() => setCalendarMonth(new Date(calendarMonth.setMonth(calendarMonth.getMonth() - 1)))}>◀</button>
-                            <span>{calendarMonth.toLocaleString('default', { month: 'long', year: 'numeric' })}</span>
-                            <button onClick={() => setCalendarMonth(new Date(calendarMonth.setMonth(calendarMonth.getMonth() + 1)))}>▶</button>
-                          </div>
-                          <div className="calendar-days-grid">
-                            {['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].map(d => (<div key={d} className="calendar-day-label">{d}</div>))}
-                            {renderCalendarCells()}
-                          </div>
-                          <div style={{ fontSize: '10px', color: 'var(--text-muted)', marginTop: '10px', textAlign: 'center' }}>
-                            {rangeStart ? `Start: ${rangeStart}` : 'Select start date'} {rangeEnd ? ` | End: ${rangeEnd}` : ''}
-                          </div>
-                          <div className="calendar-actions">
-                            <button className="calendar-btn-secondary" onClick={() => { setRangeStart(null); setRangeEnd(null); }}>Reset</button>
-                            <button className="calendar-btn-primary" onClick={handleFetchCustomRange}>Apply Filter</button>
-                          </div>
-                        </div>
-                      )}
-
+                      {/* TIME RANGE QUICK LINKS */}
                       <div style={{ display: 'flex', backgroundColor: 'var(--bg-main)', borderRadius: '8px', padding: '4px', border: '1px solid var(--border-color)' }}>
                         {[6, 12, 24].map(hours => (
                           <button
@@ -718,7 +740,7 @@ function App() {
                 </div>
 
                 <div className="panel">
-                  <h3><span>{specificChartTitle} Trend ({rangeStart ? 'Custom' : timeRange + 'h'})</span><span style={{color: getNaqiStatus(specificChartValue).bg, fontSize: '14px', float: 'right'}}>{specificChartValue} {isAqiChart ? '' : 'Index'}</span></h3>
+                  <h3><span>{specificChartTitle} Trend ({rangeStart ? 'Custom Range' : timeRange + 'h'})</span><span style={{color: getNaqiStatus(specificChartValue).bg, fontSize: '14px', float: 'right'}}>{specificChartValue} {isAqiChart ? '' : 'Index'}</span></h3>
                   <div style={{ height: '180px', width: '100%', marginTop: '15px' }}>
                     <ResponsiveContainer>
                       <BarChart data={specificBarHistory} margin={{ top: 5, right: 0, left: -30, bottom: 0 }}>

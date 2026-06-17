@@ -319,11 +319,19 @@ body {
 }
 .calendar-day-cell:hover { background-color: var(--border-color); }
 .calendar-day-has-data {
-  position: relative; font-weight: 700;
+  background-color: #22c55e !important; /* Solid Green Background */
+  color: white !important;
+  font-weight: 700;
+  box-shadow: 0 2px 4px rgba(34, 197, 94, 0.3);
 }
-.calendar-day-has-data::after {
-  content: ''; position: absolute; bottom: 3px; left: 50%; transform: translateX(-50%);
-  width: 4px; height: 4px; background-color: #22c55e; border-radius: 50%;
+.calendar-day-has-data:hover {
+  background-color: #16a34a !important; /* Darker green on hover */
+}
+.calendar-day-selected {
+  background-color: var(--accent) !important; 
+  color: white !important;
+  box-shadow: 0 0 0 2px var(--bg-main), 0 0 0 3px var(--accent) !important;
+  z-index: 2;
 }
 .calendar-day-selected {
   background-color: var(--accent) !important; color: white !important;
