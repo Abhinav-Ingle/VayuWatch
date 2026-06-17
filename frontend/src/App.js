@@ -446,7 +446,7 @@ function App() {
     const totalDays = new Date(year, month + 1, 0).getDate();
     const cells = [];
     
-    for (let i = 0; i < firstDayIndex; i++) { cells.push(<div key={`empty-${i}`} />); }
+for (let i = 0; i < firstDayIndex; i++) { cells.push(<div key={`empty-${i}`} className="calendar-day-cell" style={{visibility: 'hidden'}} />); }
     
     for (let day = 1; day <= totalDays; day++) {
       const dateString = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
