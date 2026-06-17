@@ -458,7 +458,7 @@ function App() {
       cells.push(
         <button
           key={day}
-          disabled={!hasData}
+          // The strict 'disabled' lock has been removed so you can select ANY range!
           className={`calendar-day-cell ${hasData ? 'calendar-day-has-data' : ''} ${isSelected ? 'calendar-day-selected' : ''}`}
           onClick={() => {
             if (pickingDate === 'start') {
