@@ -6,7 +6,7 @@ import { MapContainer, TileLayer, Marker, Popup, useMap} from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
 import { Analytics } from "@vercel/analytics/react"
 import L from 'leaflet';
-import jsPDF from 'jspdf';
+import { jsPDF } from 'jspdf';
 import 'jspdf-autotable';
 import './App.css';
 import logo from './logo.png';
@@ -382,7 +382,6 @@ function App() {
     setIsDownloading(true);
     
     try {
-      // Fetch the specific custom chunk from the backend for the export
       const res = await axios.get(`https://vayuwatch.onrender.com/api/station/${selectedUid}/history?start=${rangeStart}&end=${rangeEnd}`);
       const exportData = res.data.data;
 
@@ -393,9 +392,10 @@ function App() {
       }
 
       if (exportFormat === 'csv') {
-        const headers = ["Time", "AQI", "PM2.5", "PM10", "NO2", "CO", "SO2", "OZONE", "Temperature", "Humidity"];
+        const headers = ["Date & Time", "AQI", "PM2.5", "PM10", "NO2", "CO", "SO2", "OZONE", "Temperature", "Humidity"];
         const csvRows = exportData.map(row => {
-          return [row.time, row.AQI, row['PM2.5'], row.PM10, row.NO2, row.CO, row.SO2, row.OZONE, row.TEMPERATURE || 'NA', row.HUMIDITY || 'NA'].join(',');
+          const timeVal = row.timestamp || row.time;
+          return [timeVal, row.AQI, row['PM2.5'], row.PM10, row.NO2, row.CO, row.SO2, row.OZONE, row.TEMPERATURE || 'NA', row.HUMIDITY || 'NA'].join(',');
         });
         const csvContent = [headers.join(','), ...csvRows].join('\n');
         const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
@@ -408,22 +408,27 @@ function App() {
         document.body.removeChild(link);
 
       } else {
-        const doc = new jsPDF();
+        const doc = new jsPDF('landscape'); 
+        
         doc.setFontSize(18); doc.setTextColor(59, 130, 246);
         doc.text("VayuWatch Air Quality Report", 14, 20);
         doc.setFontSize(11); doc.setTextColor(50, 50, 50);
         doc.text(`Station: ${stationName}`, 14, 30);
         doc.text(`Range: ${rangeStart} to ${rangeEnd}`, 14, 37);
 
-        const tableColumn = ["Time", "AQI", "PM2.5", "PM10", "NO2", "CO", "SO2", "O3", "Temp", "Hum"];
-        const tableRows = exportData.map(row => [
-          row.time, row.AQI || "-", row['PM2.5'] || "-", row.PM10 || "-", row.NO2 || "-", row.CO || "-", row.SO2 || "-", row.OZONE || "-", 
-          row.TEMPERATURE ? `${row.TEMPERATURE}°C` : "-", row.HUMIDITY ? `${row.HUMIDITY}%` : "-"
-        ]);
+        const tableColumn = ["Date & Time", "AQI", "PM2.5", "PM10", "NO2", "CO", "SO2", "O3", "Temp", "Hum"];
+        const tableRows = exportData.map(row => {
+          const timeVal = row.timestamp || row.time;
+          return [
+            timeVal, row.AQI || "-", row['PM2.5'] || "-", row.PM10 || "-", row.NO2 || "-", row.CO || "-", row.SO2 || "-", row.OZONE || "-", 
+            row.TEMPERATURE ? `${row.TEMPERATURE}°C` : "-", row.HUMIDITY ? `${row.HUMIDITY}%` : "-"
+          ]
+        });
 
         doc.autoTable({
           head: [tableColumn], body: tableRows, startY: 45, theme: 'striped',
-          styles: { fontSize: 9, halign: 'center' }, headStyles: { fillColor: [59, 130, 246], textColor: 255 }
+          styles: { fontSize: 8, halign: 'center', cellPadding: 2 },
+          headStyles: { fillColor: [59, 130, 246], textColor: 255 }
         });
         doc.save(`VayuWatch_${stationName?.replace(/\s+/g, '_')}_${rangeStart}_to_${rangeEnd}.pdf`);
       }
@@ -446,7 +451,10 @@ function App() {
     const totalDays = new Date(year, month + 1, 0).getDate();
     const cells = [];
     
-for (let i = 0; i < firstDayIndex; i++) { cells.push(<div key={`empty-${i}`} className="calendar-day-cell" style={{visibility: 'hidden'}} />); }
+    // THIS FIXES THE ALIGNMENT ISSUE BY MAKING THE EMPTY CELLS REAL GRID ITEMS
+    for (let i = 0; i < firstDayIndex; i++) { 
+      cells.push(<div key={`empty-${i}`} className="calendar-day-cell" style={{visibility: 'hidden'}} />); 
+    }
     
     for (let day = 1; day <= totalDays; day++) {
       const dateString = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
@@ -458,7 +466,6 @@ for (let i = 0; i < firstDayIndex; i++) { cells.push(<div key={`empty-${i}`} cla
       cells.push(
         <button
           key={day}
-          // The strict 'disabled' lock has been removed so you can select ANY range!
           className={`calendar-day-cell ${hasData ? 'calendar-day-has-data' : ''} ${isSelected ? 'calendar-day-selected' : ''}`}
           onClick={() => {
             if (pickingDate === 'start') {

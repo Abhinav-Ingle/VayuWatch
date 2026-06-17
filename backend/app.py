@@ -1,9 +1,426 @@
+# # import os
+# # import time
+# # from datetime import datetime, timedelta
+# # from flask import Flask, jsonify, request
+# # from flask_cors import CORS
+# # from flask_sqlalchemy import SQLAlchemy
+# # from apscheduler.schedulers.background import BackgroundScheduler
+# # import requests
+# # import concurrent.futures
+# # import google.generativeai as genai
+
+# # app = Flask(__name__)
+# # CORS(app)
+
+# # TOKEN = "8feccbc6629a9b7af646c94685fcfba8db3f8de2"
+
+# # genai.configure(api_key=os.environ.get("GEMINI_API_KEY", "AIzaSyA9wyZr_hDUAwKV217JKRjfm1_odEtHiPU"))
+# # ai_model = genai.GenerativeModel('gemini-2.5-flash')
+
+# # DB_URL = "postgresql://postgres.nduransphdvdquudtouz:VayuWatch0810@aws-1-ap-south-1.pooler.supabase.com:5432/postgres"
+# # app.config['SQLALCHEMY_DATABASE_URI'] = os.environ.get('DATABASE_URL', DB_URL)
+# # app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
+
+# # db = SQLAlchemy(app)
+
+# # # --- 2. THE DATABASE MODEL ---
+# # class AirQualityLog(db.Model):
+# #     id = db.Column(db.Integer, primary_key=True)
+# #     station_uid = db.Column(db.Integer, nullable=False, index=True)
+# #     timestamp = db.Column(db.DateTime, default=datetime.utcnow, index=True)
+    
+# #     pm25 = db.Column(db.Float, nullable=True)
+# #     pm10 = db.Column(db.Float, nullable=True)
+# #     no2 = db.Column(db.Float, nullable=True)
+# #     co = db.Column(db.Float, nullable=True)
+# #     so2 = db.Column(db.Float, nullable=True)
+# #     o3 = db.Column(db.Float, nullable=True)
+
+# #     temperature = db.Column(db.Float, nullable=True)
+# #     humidity = db.Column(db.Float, nullable=True)
+# #     gas_raw = db.Column(db.Float, nullable=True)
+
+# # with app.app_context():
+# #     db.create_all()
+
+# # ACTIVE_CUSTOM_NODES = {}
+
+# # @app.route('/api/chat', methods=['POST'])
+# # def vayuwatch_chat():
+# #     try:
+# #         data = request.get_json()
+# #         user_message = data.get('message')
+# #         station_uid = data.get('uid')
+# #         station_name = data.get('stationName', f'Station {station_uid}')
+        
+# #         if not user_message or not station_uid:
+# #             return jsonify({"status": "error", "message": "Missing message or UID"}), 400
+
+# #         twenty_four_hours_ago = datetime.utcnow() - timedelta(hours=24)
+# #         history = AirQualityLog.query.filter(
+# #             AirQualityLog.station_uid == station_uid,
+# #             AirQualityLog.timestamp >= twenty_four_hours_ago
+# #         ).order_by(AirQualityLog.timestamp.desc()).limit(24).all()
+        
+# #         context_data = ""
+# #         for log in history:
+# #             log_time = log.timestamp.strftime("%I:%M %p")
+            
+# #             if station_uid >= 90000:
+# #                 context_data += f"[{log_time}] Overall AQI: {log.pm25 or 50}, Temp: {log.temperature}C, Humidity: {log.humidity}%, Raw Gas: {log.gas_raw}\n"
+# #             else:
+# #                 valid_vals = [v for v in [log.pm25, log.pm10, log.no2, log.co, log.so2, log.o3] if v is not None and v > 0]
+# #                 has_pm = (log.pm25 is not None and log.pm25 > 0) or (log.pm10 is not None and log.pm10 > 0)
+# #                 calculated_aqi = max(valid_vals) if len(valid_vals) >= 3 and has_pm else (max(valid_vals) if valid_vals else 0)
+                
+# #                 context_data += f"[{log_time}] Overall AQI: {calculated_aqi}, PM2.5: {log.pm25}, PM10: {log.pm10}, NO2: {log.no2}, CO: {log.co}\n"
+
+# #         if not context_data:
+# #             context_data = "No data available for the last 24 hours."
+
+# #         system_prompt = f"""
+# #         You are the VayuWatch AI Assistant, an expert environmental data analyst built for the VayuWatch platform.
+# #         The user is currently viewing the dashboard for {station_name}.
+        
+# #         Here is the actual database history for {station_name} over the last 24 hours (Times are in IST):
+# #         {context_data}
+        
+# #         INSTRUCTIONS:
+# #         1. Always refer to the location as {station_name}, never by its numerical UID.
+# #         2. If the user asks about the data, answer accurately using ONLY the data provided above.
+# #         3. If the user asks a general question (e.g., "What is AQI?", "How does PM2.5 affect health?"), answer it helpfully and concisely.
+# #         4. Keep your answers brief, friendly, and easy to read. Do not output raw markdown tables unless asked.
+        
+# #         User Question: {user_message}
+# #         """
+
+# #         response = ai_model.generate_content(system_prompt)
+        
+# #         return jsonify({"status": "success", "reply": response.text})
+
+# #     except Exception as e:
+# #         print(f"AI Error: {e}")
+# #         return jsonify({"status": "error", "message": f"Server Error: {str(e)}"}), 500
+
+# # # --- 5. CUSTOM ESP8266 INGESTION ROUTE ---
+# # @app.route('/api/custom-sensor', methods=['POST'])
+# # def receive_custom_sensor_data():
+# #     try:
+# #         data = request.get_json()
+# #         device_uid = data.get('uid')
+        
+# #         if not device_uid:
+# #             return jsonify({"status": "error", "message": "Missing UID"}), 400
+            
+# #         ACTIVE_CUSTOM_NODES[device_uid] = {
+# #             "uid": device_uid,
+# #             "site_id": data.get('name', f"Custom Node {device_uid}"),
+# #             "lat": data.get('lat', 20.0),
+# #             "lon": data.get('lon', 78.0),
+# #             "current_aqi": int(data.get('gas_raw', 50) / 10) 
+# #         }
+
+# #         new_log = AirQualityLog(
+# #             station_uid=device_uid,
+# #             timestamp=datetime.utcnow(),
+# #             temperature=data.get('temperature'),
+# #             humidity=data.get('humidity'),
+# #             gas_raw=data.get('gas_raw'),
+# #             pm25=data.get('pm25'),
+# #             pm10=data.get('pm10'),
+# #             no2=data.get('no2'),
+# #             co=data.get('co'),
+# #             so2=data.get('so2'),
+# #             o3=data.get('o3')
+# #         )
+# #         db.session.add(new_log)
+# #         db.session.commit()
+# #         return jsonify({"status": "success", "message": f"Data saved for {device_uid}!"}), 201
+
+# #     except Exception as e:
+# #         return jsonify({"status": "error", "message": str(e)}), 500
+
+# # # --- 6. MAP DATA & MICRO-GRID ---
+# # def generate_india_micro_grid():
+# #     grid = []
+# #     lat = 8.0
+# #     while lat < 38.0:
+# #         lon = 68.0
+# #         while lon < 98.0:
+# #             grid.append(f"{lat},{lon},{lat+5.0},{lon+5.0}")
+# #             lon += 5.0
+# #         lat += 5.0
+# #     return grid
+
+# # INDIA_GRID = generate_india_micro_grid()
+# # EXCLUSION_LIST = ["pakistan", "bangladesh", "nepal", "sri lanka", "bhutan", "china", "myanmar", "lahore", "dhaka", "kathmandu", "karachi", "islamabad", "colombo", "thailand", "tibet", "lhasa", "nagqu", "ngari sanai"]
+
+# # def fetch_bounds(bounds_string):
+# #     try:
+# #         response = requests.get(f"https://api.waqi.info/map/bounds/?latlng={bounds_string}&token={TOKEN}", timeout=10)
+# #         if response.status_code == 200 and response.json().get('status') == 'ok':
+# #             return response.json().get('data', [])
+# #     except: pass
+# #     return []
+
+# # @app.route('/api/all-stations')
+# # def get_all_stations():
+# #     raw_stations = []
+# #     with concurrent.futures.ThreadPoolExecutor(max_workers=10) as executor:
+# #         for res in executor.map(fetch_bounds, INDIA_GRID): raw_stations.extend(res)
+            
+# #     unique_sites = {}
+# #     for item in raw_stations:
+# #         uid = item.get('uid')
+# #         name = item.get('station', {}).get('name', '')
+# #         aqi = item.get('aqi', '-')
+# #         if aqi != '-' and not any(b in name.lower() for b in EXCLUSION_LIST) and uid not in unique_sites:
+# #             unique_sites[uid] = {"uid": uid, "site_id": name, "lat": item.get('lat'), "lon": item.get('lon'), "current_aqi": int(aqi)}
+
+# #     for node_uid, node_data in ACTIVE_CUSTOM_NODES.items():
+# #         unique_sites[node_uid] = node_data
+
+# #     return jsonify({"status": "success", "data": {"sites": sorted(list(unique_sites.values()), key=lambda x: x['site_id'])}})
+
+# # # --- 7. THE BACKGROUND SCHEDULER ---
+# # def fetch_and_save_all_india_data():
+# #     with app.app_context():
+# #         print("Starting the India data sweep...")
+# #         raw_stations = []
+# #         with concurrent.futures.ThreadPoolExecutor(max_workers=5) as executor:
+# #             for res in executor.map(fetch_bounds, INDIA_GRID): 
+# #                 raw_stations.extend(res)
+                
+# #         unique_uids = set()
+# #         for item in raw_stations:
+# #             uid = item.get('uid')
+# #             name = item.get('station', {}).get('name', '')
+# #             if uid and not any(b in name.lower() for b in EXCLUSION_LIST):
+# #                 unique_uids.add(uid)
+                
+# #         for uid in unique_uids:
+# #             try:
+# #                 res = requests.get(f"https://api.waqi.info/feed/@{uid}/?token={TOKEN}", timeout=10).json()
+# #                 if res.get('status') == 'ok':
+# #                     d = res['data']
+# #                     waqi_time_str = d.get('time', {}).get('s', '')
+# #                     if waqi_time_str:
+# #                         sensor_time = datetime.strptime(waqi_time_str, "%Y-%m-%d %H:%M:%S")
+# #                         existing_log = AirQualityLog.query.filter_by(station_uid=uid, timestamp=sensor_time).first()
+
+# #                         if not existing_log:
+# #                             iaqi = d.get('iaqi', {})
+# #                             new_log = AirQualityLog(
+# #                                 station_uid=uid,
+# #                                 timestamp=sensor_time,
+# #                                 pm25=iaqi.get('pm25', {}).get('v'),
+# #                                 pm10=iaqi.get('pm10', {}).get('v'),
+# #                                 co=iaqi.get('co', {}).get('v'),
+# #                                 no2=iaqi.get('no2', {}).get('v'),
+# #                                 so2=iaqi.get('so2', {}).get('v'),
+# #                                 o3=iaqi.get('o3', {}).get('v')
+# #                             )
+# #                             db.session.add(new_log)
+# #                             db.session.commit()
+# #             except Exception as e:
+# #                 pass 
+# #             time.sleep(1.5) 
+
+# # scheduler = BackgroundScheduler()
+# # scheduler.add_job(
+# #     func=fetch_and_save_all_india_data, 
+# #     trigger="interval", 
+# #     hours=1,
+# #     next_run_time=datetime.utcnow() 
+# # )
+# # scheduler.start()
+
+# # # --- 8. THE DATA RETRIEVAL ROUTES ---
+# # @app.route('/api/station/<int:uid>')
+# # def get_station_details(uid):
+# #     try:
+# #         if uid >= 90000 and uid in ACTIVE_CUSTOM_NODES:
+# #             latest_log = AirQualityLog.query.filter_by(station_uid=uid).order_by(AirQualityLog.timestamp.desc()).first()
+# #             formatted_ist_time = "Just now"
+# #             if latest_log:
+# #                 # Use %H for 24-hour time so React parses it correctly
+# #                 formatted_ist_time = latest_log.timestamp.strftime("%d-%m-%Y %H:%M:%S")
+
+# #             return jsonify({
+# #                 "status": "success",
+# #                 "data": {
+# #                     "site_id": ACTIVE_CUSTOM_NODES[uid]['site_id'],
+# #                     "current_aqi": ACTIVE_CUSTOM_NODES[uid]['current_aqi'],
+# #                     "last_update": formatted_ist_time,
+# #                     "pollutants": {
+# #                         "TEMPERATURE": latest_log.temperature if latest_log else 0,
+# #                         "HUMIDITY": latest_log.humidity if latest_log else 0,
+# #                         "GAS_RAW": latest_log.gas_raw if latest_log else 0,
+# #                         "PM2.5": latest_log.pm25 if latest_log else 0,
+# #                         "PM10": latest_log.pm10 if latest_log else 0,
+# #                         "NO2": latest_log.no2 if latest_log else 0,
+# #                         "CO": latest_log.co if latest_log else 0,
+# #                         "SO2": latest_log.so2 if latest_log else 0,
+# #                         "OZONE": latest_log.o3 if latest_log else 0
+# #                     }
+# #                 }
+# #             })
+
+# #         # --- UPDATED WAQI NODE LOGIC ---
+# #         live_res = requests.get(f"https://api.waqi.info/feed/@{uid}/?token={TOKEN}").json()
+# #         if live_res.get('status') != 'ok': raise Exception("Live data failed")
+        
+# #         d = live_res['data']
+# #         site_name = d.get('city', {}).get('name', 'Unknown')
+        
+# #         # Pull exact newest timestamp from database first to sync with charts
+# #         latest_db_log = AirQualityLog.query.filter_by(station_uid=uid).order_by(AirQualityLog.timestamp.desc()).first()
+        
+# #         if latest_db_log:
+# #             # Send 24-hour string so React's 'formatApiTime' works perfectly
+# #             formatted_time = latest_db_log.timestamp.strftime("%d-%m-%Y %H:%M:%S")
+# #         else:
+# #             try:
+# #                 waqi_time_str = d.get('time', {}).get('s', '')
+# #                 sensor_time = datetime.strptime(waqi_time_str, "%Y-%m-%d %H:%M:%S")
+# #                 # Use %H here too
+# #                 formatted_time = sensor_time.strftime("%d-%m-%Y %H:%M:%S")
+# #             except:
+# #                 ist_time = datetime.utcnow() + timedelta(hours=5, minutes=30)
+# #                 formatted_time = ist_time.strftime("%d-%m-%Y %H:%M:%S")
+
+# #         iaqi = d.get('iaqi', {})
+# #         pollutants = {}
+# #         mapping = {'pm25': 'PM2.5', 'pm10': 'PM10', 'o3': 'OZONE', 'no2': 'NO2', 'so2': 'SO2', 'co': 'CO'}
+# #         for waqi_key, front_key in mapping.items():
+# #             if waqi_key in iaqi:
+# #                 pollutants[front_key] = iaqi[waqi_key].get('v', 0)
+
+# #         valid_pollutants = {k: v for k, v in pollutants.items() if v > 0}
+# #         has_pm = "PM2.5" in valid_pollutants or "PM10" in valid_pollutants
+# #         final_aqi = max(valid_pollutants.values()) if len(valid_pollutants) >= 3 and has_pm else d.get('aqi', 0)
+
+# #         return jsonify({
+# #             "status": "success",
+# #             "data": {
+# #                 "site_id": site_name,
+# #                 "current_aqi": final_aqi,
+# #                 "last_update": formatted_time,
+# #                 "pollutants": pollutants if pollutants else {"PM2.5": final_aqi}
+# #             }
+# #         })
+
+# #     except Exception as e:
+# #         return jsonify({"status": "error", "message": str(e)}), 500
+
+# # @app.route('/api/station/<int:uid>/history')
+# # def get_station_history(uid):
+# #     try:
+# #         twenty_four_hours_ago = datetime.utcnow() - timedelta(hours=24)
+# #         history = AirQualityLog.query.filter(
+# #             AirQualityLog.station_uid == uid,
+# #             AirQualityLog.timestamp >= twenty_four_hours_ago
+# #         ).order_by(AirQualityLog.timestamp.asc()).all()
+        
+# #         chart_data = []
+# #         is_custom = uid >= 90000
+
+# #         for log in history:
+# #             formatted_chart_time = log.timestamp.strftime("%I:%M %p")
+
+# #             if is_custom:
+# #                 chart_data.append({
+# #                     "time": formatted_chart_time,
+# #                     "AQI": log.pm25 or 50,
+# #                     "TEMPERATURE": log.temperature or 0,
+# #                     "HUMIDITY": log.humidity or 0,
+# #                     "GAS_RAW": log.gas_raw or 0,
+# #                     "PM2.5": log.pm25 or 0,
+# #                     "PM10": log.pm10 or 0,
+# #                     "NO2": log.no2 or 0,
+# #                     "CO": log.co or 0,
+# #                     "SO2": log.so2 or 0,
+# #                     "OZONE": log.o3 or 0 
+# #                 })
+# #             else:
+# #                 valid_pollutants = {
+# #                     'PM2.5': log.pm25, 'PM10': log.pm10, 'NO2': log.no2, 
+# #                     'CO': log.co, 'SO2': log.so2, 'O3': log.o3
+# #                 }
+# #                 valid_vals = [v for v in valid_pollutants.values() if v is not None and v > 0]
+# #                 has_pm = (log.pm25 is not None and log.pm25 > 0) or (log.pm10 is not None and log.pm10 > 0)
+# #                 final_aqi = max(valid_vals) if len(valid_vals) >= 3 and has_pm else (max(valid_vals) if valid_vals else 0)
+
+# #                 chart_data.append({
+# #                     "time": formatted_chart_time,
+# #                     "AQI": final_aqi,
+# #                     "PM2.5": log.pm25 or 0,
+# #                     "PM10": log.pm10 or 0,
+# #                     "NO2": log.no2 or 0,
+# #                     "CO": log.co or 0,
+# #                     "SO2": log.so2 or 0,
+# #                     "OZONE": log.o3 or 0 
+# #                 })
+
+# #         if not is_custom:
+# #             try:
+# #                 live_res = requests.get(f"https://api.waqi.info/feed/@{uid}/?token={TOKEN}", timeout=5).json()
+# #                 if live_res.get('status') == 'ok':
+# #                     d = live_res['data']
+# #                     waqi_time_str = d.get('time', {}).get('s', '')
+                    
+# #                     if waqi_time_str:
+# #                         sensor_time = datetime.strptime(waqi_time_str, "%Y-%m-%d %H:%M:%S")
+# #                         live_formatted_time = sensor_time.strftime("%I:%M %p")
+                        
+# #                         if len(chart_data) == 0 or chart_data[-1]['time'] != live_formatted_time:
+# #                             iaqi = d.get('iaqi', {})
+# #                             pollutants = {
+# #                                 'PM2.5': iaqi.get('pm25', {}).get('v'),
+# #                                 'PM10': iaqi.get('pm10', {}).get('v'),
+# #                                 'NO2': iaqi.get('no2', {}).get('v'),
+# #                                 'CO': iaqi.get('co', {}).get('v'),
+# #                                 'SO2': iaqi.get('so2', {}).get('v'),
+# #                                 'OZONE': iaqi.get('o3', {}).get('v')
+# #                             }
+                            
+# #                             valid_vals = [v for v in pollutants.values() if v is not None and v > 0]
+# #                             has_pm = (pollutants['PM2.5'] is not None and pollutants['PM2.5'] > 0) or (pollutants['PM10'] is not None and pollutants['PM10'] > 0)
+# #                             final_aqi = max(valid_vals) if len(valid_vals) >= 3 and has_pm else (max(valid_vals) if valid_vals else d.get('aqi', 0))
+
+# #                             chart_data.append({
+# #                                 "time": live_formatted_time,
+# #                                 "AQI": final_aqi,
+# #                                 "PM2.5": pollutants['PM2.5'] or 0,
+# #                                 "PM10": pollutants['PM10'] or 0,
+# #                                 "NO2": pollutants['NO2'] or 0,
+# #                                 "CO": pollutants['CO'] or 0,
+# #                                 "SO2": pollutants['SO2'] or 0,
+# #                                 "OZONE": pollutants['OZONE'] or 0
+# #                             })
+# #             except Exception:
+# #                 pass
+
+# #         return jsonify({"status": "success", "records_found": len(chart_data), "data": chart_data})
+# #     except Exception as e:
+# #         return jsonify({"status": "error", "message": str(e)}), 500
+
+# # if __name__ == '__main__':
+# #     app.run(debug=True, port=5000)
+
+
+
+
+
+
+
 # import os
 # import time
 # from datetime import datetime, timedelta
 # from flask import Flask, jsonify, request
 # from flask_cors import CORS
 # from flask_sqlalchemy import SQLAlchemy
+# from sqlalchemy import func
 # from apscheduler.schedulers.background import BackgroundScheduler
 # import requests
 # import concurrent.futures
@@ -43,7 +460,16 @@
 # with app.app_context():
 #     db.create_all()
 
-# ACTIVE_CUSTOM_NODES = {}
+# # --- 3. HARDWARE REGISTRY (Persists through restarts) ---
+# ACTIVE_CUSTOM_NODES = {
+#     90001: {
+#         "uid": 90001,
+#         "site_id": "Harsiddhi PG, Bopal",
+#         "lat": 23.0358,
+#         "lon": 72.4619,
+#         "current_aqi": 50 
+#     }
+# }
 
 # @app.route('/api/chat', methods=['POST'])
 # def vayuwatch_chat():
@@ -102,7 +528,6 @@
 #         print(f"AI Error: {e}")
 #         return jsonify({"status": "error", "message": f"Server Error: {str(e)}"}), 500
 
-# # --- 5. CUSTOM ESP8266 INGESTION ROUTE ---
 # @app.route('/api/custom-sensor', methods=['POST'])
 # def receive_custom_sensor_data():
 #     try:
@@ -140,7 +565,6 @@
 #     except Exception as e:
 #         return jsonify({"status": "error", "message": str(e)}), 500
 
-# # --- 6. MAP DATA & MICRO-GRID ---
 # def generate_india_micro_grid():
 #     grid = []
 #     lat = 8.0
@@ -182,7 +606,6 @@
 
 #     return jsonify({"status": "success", "data": {"sites": sorted(list(unique_sites.values()), key=lambda x: x['site_id'])}})
 
-# # --- 7. THE BACKGROUND SCHEDULER ---
 # def fetch_and_save_all_india_data():
 #     with app.app_context():
 #         print("Starting the India data sweep...")
@@ -235,7 +658,21 @@
 # )
 # scheduler.start()
 
-# # --- 8. THE DATA RETRIEVAL ROUTES ---
+# # --- NEW: AVAILABLE DATES FOR CALENDAR ---
+# @app.route('/api/station/<int:uid>/available-dates')
+# def get_available_dates(uid):
+#     try:
+#         # Ask Supabase for every unique date this station has data for
+#         results = db.session.query(func.date(AirQualityLog.timestamp)).filter(
+#             AirQualityLog.station_uid == uid
+#         ).distinct().all()
+        
+#         date_strings = [r[0].strftime("%Y-%m-%d") for r in results if r[0] is not None]
+#         return jsonify({"status": "success", "available_dates": date_strings})
+#     except Exception as e:
+#         return jsonify({"status": "error", "message": str(e)}), 500
+
+
 # @app.route('/api/station/<int:uid>')
 # def get_station_details(uid):
 #     try:
@@ -243,7 +680,6 @@
 #             latest_log = AirQualityLog.query.filter_by(station_uid=uid).order_by(AirQualityLog.timestamp.desc()).first()
 #             formatted_ist_time = "Just now"
 #             if latest_log:
-#                 # Use %H for 24-hour time so React parses it correctly
 #                 formatted_ist_time = latest_log.timestamp.strftime("%d-%m-%Y %H:%M:%S")
 
 #             return jsonify({
@@ -266,24 +702,20 @@
 #                 }
 #             })
 
-#         # --- UPDATED WAQI NODE LOGIC ---
 #         live_res = requests.get(f"https://api.waqi.info/feed/@{uid}/?token={TOKEN}").json()
 #         if live_res.get('status') != 'ok': raise Exception("Live data failed")
         
 #         d = live_res['data']
 #         site_name = d.get('city', {}).get('name', 'Unknown')
         
-#         # Pull exact newest timestamp from database first to sync with charts
 #         latest_db_log = AirQualityLog.query.filter_by(station_uid=uid).order_by(AirQualityLog.timestamp.desc()).first()
         
 #         if latest_db_log:
-#             # Send 24-hour string so React's 'formatApiTime' works perfectly
 #             formatted_time = latest_db_log.timestamp.strftime("%d-%m-%Y %H:%M:%S")
 #         else:
 #             try:
 #                 waqi_time_str = d.get('time', {}).get('s', '')
 #                 sensor_time = datetime.strptime(waqi_time_str, "%Y-%m-%d %H:%M:%S")
-#                 # Use %H here too
 #                 formatted_time = sensor_time.strftime("%d-%m-%Y %H:%M:%S")
 #             except:
 #                 ist_time = datetime.utcnow() + timedelta(hours=5, minutes=30)
@@ -316,17 +748,40 @@
 # @app.route('/api/station/<int:uid>/history')
 # def get_station_history(uid):
 #     try:
-#         twenty_four_hours_ago = datetime.utcnow() - timedelta(hours=24)
-#         history = AirQualityLog.query.filter(
-#             AirQualityLog.station_uid == uid,
-#             AirQualityLog.timestamp >= twenty_four_hours_ago
-#         ).order_by(AirQualityLog.timestamp.asc()).all()
+#         # Check if the frontend is asking for a custom Date Range export
+#         start_param = request.args.get('start')
+#         end_param = request.args.get('end')
         
-#         chart_data = []
 #         is_custom = uid >= 90000
 
+#         # IF CUSTOM DATE RANGE: Fetch everything between start and end!
+#         if start_param and end_param:
+#             start_date = datetime.strptime(start_param, "%Y-%m-%d")
+#             # Add 1 full day to the end_date to include all 24 hours of the final day
+#             end_date = datetime.strptime(end_param, "%Y-%m-%d") + timedelta(days=1)
+            
+#             history = AirQualityLog.query.filter(
+#                 AirQualityLog.station_uid == uid,
+#                 AirQualityLog.timestamp >= start_date,
+#                 AirQualityLog.timestamp < end_date
+#             ).order_by(AirQualityLog.timestamp.asc()).all()
+            
+#         # DEFAULT BEHAVIOR: Fetch only the last 24 hours for the live dashboard view
+#         else:
+#             twenty_four_hours_ago = datetime.utcnow() - timedelta(hours=24)
+#             history = AirQualityLog.query.filter(
+#                 AirQualityLog.station_uid == uid,
+#                 AirQualityLog.timestamp >= twenty_four_hours_ago
+#             ).order_by(AirQualityLog.timestamp.asc()).all()
+
+#         chart_data = []
+
 #         for log in history:
-#             formatted_chart_time = log.timestamp.strftime("%I:%M %p")
+#             # When downloading CSV/PDF with hundreds of rows, we need the actual Date attached, not just the time!
+#             if start_param and end_param:
+#                 formatted_chart_time = log.timestamp.strftime("%Y-%m-%d %I:%M %p")
+#             else:
+#                 formatted_chart_time = log.timestamp.strftime("%I:%M %p")
 
 #             if is_custom:
 #                 chart_data.append({
@@ -362,7 +817,10 @@
 #                     "OZONE": log.o3 or 0 
 #                 })
 
-#         if not is_custom:
+#         # --- THE STAPLE FIX: Fetch the absolute latest point directly from the API ---
+#         # ONLY do this if we are looking at the default 24-hour live view! 
+#         # If we are generating a historical report, we don't want to staple today's live data to it.
+#         if not is_custom and not (start_param and end_param):
 #             try:
 #                 live_res = requests.get(f"https://api.waqi.info/feed/@{uid}/?token={TOKEN}", timeout=5).json()
 #                 if live_res.get('status') == 'ok':
@@ -414,6 +872,10 @@
 
 
 
+
+
+
+
 import os
 import time
 from datetime import datetime, timedelta
@@ -440,19 +902,16 @@ app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
 
 db = SQLAlchemy(app)
 
-# --- 2. THE DATABASE MODEL ---
 class AirQualityLog(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     station_uid = db.Column(db.Integer, nullable=False, index=True)
     timestamp = db.Column(db.DateTime, default=datetime.utcnow, index=True)
-    
     pm25 = db.Column(db.Float, nullable=True)
     pm10 = db.Column(db.Float, nullable=True)
     no2 = db.Column(db.Float, nullable=True)
     co = db.Column(db.Float, nullable=True)
     so2 = db.Column(db.Float, nullable=True)
     o3 = db.Column(db.Float, nullable=True)
-
     temperature = db.Column(db.Float, nullable=True)
     humidity = db.Column(db.Float, nullable=True)
     gas_raw = db.Column(db.Float, nullable=True)
@@ -460,7 +919,6 @@ class AirQualityLog(db.Model):
 with app.app_context():
     db.create_all()
 
-# --- 3. HARDWARE REGISTRY (Persists through restarts) ---
 ACTIVE_CUSTOM_NODES = {
     90001: {
         "uid": 90001,
@@ -658,20 +1116,16 @@ scheduler.add_job(
 )
 scheduler.start()
 
-# --- NEW: AVAILABLE DATES FOR CALENDAR ---
 @app.route('/api/station/<int:uid>/available-dates')
 def get_available_dates(uid):
     try:
-        # Ask Supabase for every unique date this station has data for
         results = db.session.query(func.date(AirQualityLog.timestamp)).filter(
             AirQualityLog.station_uid == uid
         ).distinct().all()
-        
         date_strings = [r[0].strftime("%Y-%m-%d") for r in results if r[0] is not None]
         return jsonify({"status": "success", "available_dates": date_strings})
     except Exception as e:
         return jsonify({"status": "error", "message": str(e)}), 500
-
 
 @app.route('/api/station/<int:uid>')
 def get_station_details(uid):
@@ -709,7 +1163,6 @@ def get_station_details(uid):
         site_name = d.get('city', {}).get('name', 'Unknown')
         
         latest_db_log = AirQualityLog.query.filter_by(station_uid=uid).order_by(AirQualityLog.timestamp.desc()).first()
-        
         if latest_db_log:
             formatted_time = latest_db_log.timestamp.strftime("%d-%m-%Y %H:%M:%S")
         else:
@@ -741,23 +1194,19 @@ def get_station_details(uid):
                 "pollutants": pollutants if pollutants else {"PM2.5": final_aqi}
             }
         })
-
     except Exception as e:
         return jsonify({"status": "error", "message": str(e)}), 500
+
 
 @app.route('/api/station/<int:uid>/history')
 def get_station_history(uid):
     try:
-        # Check if the frontend is asking for a custom Date Range export
         start_param = request.args.get('start')
         end_param = request.args.get('end')
-        
         is_custom = uid >= 90000
 
-        # IF CUSTOM DATE RANGE: Fetch everything between start and end!
         if start_param and end_param:
             start_date = datetime.strptime(start_param, "%Y-%m-%d")
-            # Add 1 full day to the end_date to include all 24 hours of the final day
             end_date = datetime.strptime(end_param, "%Y-%m-%d") + timedelta(days=1)
             
             history = AirQualityLog.query.filter(
@@ -765,8 +1214,6 @@ def get_station_history(uid):
                 AirQualityLog.timestamp >= start_date,
                 AirQualityLog.timestamp < end_date
             ).order_by(AirQualityLog.timestamp.asc()).all()
-            
-        # DEFAULT BEHAVIOR: Fetch only the last 24 hours for the live dashboard view
         else:
             twenty_four_hours_ago = datetime.utcnow() - timedelta(hours=24)
             history = AirQualityLog.query.filter(
@@ -777,14 +1224,14 @@ def get_station_history(uid):
         chart_data = []
 
         for log in history:
-            # When downloading CSV/PDF with hundreds of rows, we need the actual Date attached, not just the time!
-            if start_param and end_param:
-                formatted_chart_time = log.timestamp.strftime("%Y-%m-%d %I:%M %p")
-            else:
-                formatted_chart_time = log.timestamp.strftime("%I:%M %p")
+            # THIS IS THE RAW DATE+TIME FOR CSV AND PDF
+            full_timestamp = log.timestamp.strftime("%Y-%m-%d %H:%M:%S")
+            # THIS IS THE SHORT TIME FOR CHARTS
+            formatted_chart_time = log.timestamp.strftime("%I:%M %p")
 
             if is_custom:
                 chart_data.append({
+                    "timestamp": full_timestamp,
                     "time": formatted_chart_time,
                     "AQI": log.pm25 or 50,
                     "TEMPERATURE": log.temperature or 0,
@@ -807,6 +1254,7 @@ def get_station_history(uid):
                 final_aqi = max(valid_vals) if len(valid_vals) >= 3 and has_pm else (max(valid_vals) if valid_vals else 0)
 
                 chart_data.append({
+                    "timestamp": full_timestamp,
                     "time": formatted_chart_time,
                     "AQI": final_aqi,
                     "PM2.5": log.pm25 or 0,
@@ -817,9 +1265,7 @@ def get_station_history(uid):
                     "OZONE": log.o3 or 0 
                 })
 
-        # --- THE STAPLE FIX: Fetch the absolute latest point directly from the API ---
-        # ONLY do this if we are looking at the default 24-hour live view! 
-        # If we are generating a historical report, we don't want to staple today's live data to it.
+        # Append live data point ONLY for standard dashboard load
         if not is_custom and not (start_param and end_param):
             try:
                 live_res = requests.get(f"https://api.waqi.info/feed/@{uid}/?token={TOKEN}", timeout=5).json()
@@ -829,6 +1275,7 @@ def get_station_history(uid):
                     
                     if waqi_time_str:
                         sensor_time = datetime.strptime(waqi_time_str, "%Y-%m-%d %H:%M:%S")
+                        live_full_ts = sensor_time.strftime("%Y-%m-%d %H:%M:%S")
                         live_formatted_time = sensor_time.strftime("%I:%M %p")
                         
                         if len(chart_data) == 0 or chart_data[-1]['time'] != live_formatted_time:
@@ -847,6 +1294,7 @@ def get_station_history(uid):
                             final_aqi = max(valid_vals) if len(valid_vals) >= 3 and has_pm else (max(valid_vals) if valid_vals else d.get('aqi', 0))
 
                             chart_data.append({
+                                "timestamp": live_full_ts,
                                 "time": live_formatted_time,
                                 "AQI": final_aqi,
                                 "PM2.5": pollutants['PM2.5'] or 0,
