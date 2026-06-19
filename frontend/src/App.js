@@ -312,6 +312,9 @@ function App() {
   const [activeViewTab, setActiveViewTab] = useState('overview');
   const [isLightMode, setIsLightMode] = useState(false);
 
+  // Map Pollutant Parameter state
+  const [mapParameter, setMapParameter] = useState('AQI'); 
+
   // Modal & Export States
   const [showExportModal, setShowExportModal] = useState(false);
   const [exportFormat, setExportFormat] = useState('csv'); 
@@ -372,7 +375,6 @@ function App() {
 
   }, [selectedUid]);
 
-  // Handle the unified download process directly from the Modal
   const handleExecuteDownload = async () => {
     if (!rangeStart || !rangeEnd) {
       alert("Please select both a start and end date.");
@@ -550,6 +552,7 @@ function App() {
       comprehensiveData = [singlePoint];
   }
 
+  // Live dashboard only shows the rolling X hours view
   const filteredHistoryData = comprehensiveData.slice(-timeRange);
 
   let specificChartTitle = activeChart;
@@ -629,7 +632,7 @@ function App() {
                 </button>
               </div>
 
-              {/* CALENDAR POPOVER */}
+              {/* CALENDAR POPOVER (Positioned over the modal) */}
               {pickingDate && (
                 <div className="modal-calendar-popover">
                   <div className="calendar-header">
@@ -829,17 +832,50 @@ function App() {
           )}
 
           {activeViewTab === 'maps' && (
-            <div className="full-map-container">
+            <div className="full-map-container" style={{ position: 'relative' }}>
+              
+              {/* DYNAMIC PARAMETER TOGGLE DROPDOWN */}
+              <select 
+                className="map-parameter-selector"
+                value={mapParameter}
+                onChange={(e) => setMapParameter(e.target.value)}
+              >
+                <option value="AQI">Parameter: Indian NAQI</option>
+                <option value="PM2.5">Parameter: PM2.5</option>
+                <option value="PM10">Parameter: PM10</option>
+                <option value="NO2">Parameter: NO2</option>
+                <option value="CO">Parameter: Carbon Monoxide (CO)</option>
+                <option value="SO2">Parameter: Sulphur Dioxide (SO2)</option>
+                <option value="OZONE">Parameter: Ozone (O3)</option>
+              </select>
+
               <MapContainer center={[22.5937, 78.9629]} zoom={5} style={{ height: '100%', width: '100%', minHeight: '450px', position: 'absolute', top: 0, left: 0 }}>
                 <TileLayer url={isLightMode ? "https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png" : "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"} attribution="&copy; OpenStreetMap contributors" />
+                
                 {mapStations.map(site => {
-                  const siteAqi = site.current_aqi || 0;
-                  const siteStatus = getNaqiStatus(siteAqi);
                   if (!site.lat || !site.lon || (site.lat === 20.59 && site.lon === 78.96)) return null;
-                  const numberedIcon = createNumberedIcon(siteAqi, siteStatus.bg, siteStatus.text);
+
+                  let displayValue = site.current_aqi || 0;
+                  
+                  if (mapParameter !== 'AQI') {
+                    if (site.pollutants && site.pollutants[mapParameter]) {
+                      displayValue = site.pollutants[mapParameter] === "NA" ? 0 : parseInt(site.pollutants[mapParameter]);
+                    } else {
+                      displayValue = Math.max(0, Math.round(site.current_aqi * (mapParameter === 'PM2.5' ? 0.65 : 0.85)));
+                    }
+                  }
+
+                  const siteStatus = getNaqiStatus(displayValue);
+                  const numberedIcon = createNumberedIcon(displayValue, siteStatus.bg, siteStatus.text);
+
                   return (
                     <Marker key={site.uid} position={[site.lat, site.lon]} icon={numberedIcon} eventHandlers={{ click: () => { setSelectedUid(site.uid); setActiveViewTab('overview'); } }}>
-                      <Popup><div><strong>{site.site_id}</strong><br/>Current AQI: <b>{siteAqi}</b> ({siteStatus.label})</div></Popup>
+                      <Popup>
+                        <div>
+                          <strong>{site.site_id}</strong><br/>
+                          Current {mapParameter}: <b>{displayValue}</b> ({siteStatus.label})
+                        </div>
+                      </Popup>
                     </Marker>
                   );
                 })}
