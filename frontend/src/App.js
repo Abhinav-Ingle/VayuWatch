@@ -362,7 +362,6 @@ function App() {
           if (isInitialLoad) { setLoadingDetails(false); setHistoryData([]); }
         });
 
-      // Fetch available dates for the export calendar
       axios.get(`https://vayuwatch.onrender.com/api/station/${selectedUid}/available-dates`)
         .then(res => {
           if (res.data.status === "success") setAvailableDates(res.data.available_dates);
@@ -632,7 +631,7 @@ function App() {
                 </button>
               </div>
 
-              {/* CALENDAR POPOVER (Positioned over the modal) */}
+              {/* CALENDAR POPOVER */}
               {pickingDate && (
                 <div className="modal-calendar-popover">
                   <div className="calendar-header">
@@ -834,19 +833,34 @@ function App() {
           {activeViewTab === 'maps' && (
             <div className="full-map-container" style={{ position: 'relative' }}>
               
-              {/* DYNAMIC PARAMETER TOGGLE DROPDOWN */}
+              {/* DYNAMIC PARAMETER TOGGLE DROPDOWN (Forced to Front) */}
               <select 
-                className="map-parameter-selector"
                 value={mapParameter}
                 onChange={(e) => setMapParameter(e.target.value)}
+                style={{
+                  position: 'absolute',
+                  top: '20px',
+                  right: '20px',
+                  zIndex: 9999, /* Forces it above the map */
+                  backgroundColor: 'var(--bg-panel)',
+                  color: 'var(--text-main)',
+                  border: '2px solid var(--accent)',
+                  padding: '10px 15px',
+                  borderRadius: '8px',
+                  fontSize: '14px',
+                  fontWeight: 'bold',
+                  cursor: 'pointer',
+                  boxShadow: '0 4px 15px rgba(0,0,0,0.5)',
+                  outline: 'none'
+                }}
               >
-                <option value="AQI">Parameter: Indian NAQI</option>
-                <option value="PM2.5">Parameter: PM2.5</option>
-                <option value="PM10">Parameter: PM10</option>
-                <option value="NO2">Parameter: NO2</option>
-                <option value="CO">Parameter: Carbon Monoxide (CO)</option>
-                <option value="SO2">Parameter: Sulphur Dioxide (SO2)</option>
-                <option value="OZONE">Parameter: Ozone (O3)</option>
+                <option value="AQI">Show Parameter: Indian NAQI</option>
+                <option value="PM2.5">Show Parameter: PM2.5</option>
+                <option value="PM10">Show Parameter: PM10</option>
+                <option value="NO2">Show Parameter: NO2</option>
+                <option value="CO">Show Parameter: Carbon Monoxide (CO)</option>
+                <option value="SO2">Show Parameter: Sulphur Dioxide (SO2)</option>
+                <option value="OZONE">Show Parameter: Ozone (O3)</option>
               </select>
 
               <MapContainer center={[22.5937, 78.9629]} zoom={5} style={{ height: '100%', width: '100%', minHeight: '450px', position: 'absolute', top: 0, left: 0 }}>
