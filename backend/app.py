@@ -1,4 +1,3 @@
-
 # import os
 # import time
 # from datetime import datetime, timedelta
@@ -168,24 +167,79 @@
 #     except: pass
 #     return []
 
+
+# # --- THE FIX IS IN THIS ROUTE ---
 # @app.route('/api/all-stations')
 # def get_all_stations():
 #     raw_stations = []
 #     with concurrent.futures.ThreadPoolExecutor(max_workers=10) as executor:
 #         for res in executor.map(fetch_bounds, INDIA_GRID): raw_stations.extend(res)
             
+#     # NEW: Fetch the absolute latest Sub-Pollutants from the DB for all stations at once
+#     subq = db.session.query(
+#         AirQualityLog.station_uid,
+#         func.max(AirQualityLog.timestamp).label('maxdate')
+#     ).group_by(AirQualityLog.station_uid).subquery()
+    
+#     latest_logs = db.session.query(AirQualityLog).join(
+#         subq,
+#         (AirQualityLog.station_uid == subq.c.station_uid) & 
+#         (AirQualityLog.timestamp == subq.c.maxdate)
+#     ).all()
+    
+#     db_data = {log.station_uid: log for log in latest_logs}
+
 #     unique_sites = {}
 #     for item in raw_stations:
 #         uid = item.get('uid')
 #         name = item.get('station', {}).get('name', '')
 #         aqi = item.get('aqi', '-')
+        
 #         if aqi != '-' and not any(b in name.lower() for b in EXCLUSION_LIST) and uid not in unique_sites:
-#             unique_sites[uid] = {"uid": uid, "site_id": name, "lat": item.get('lat'), "lon": item.get('lon'), "current_aqi": int(aqi)}
+#             # Default empty pollutants
+#             pollutants = {"PM2.5": 0, "PM10": 0, "NO2": 0, "CO": 0, "SO2": 0, "OZONE": 0}
+            
+#             # Use the real database values if we have them!
+#             if uid in db_data:
+#                 dl = db_data[uid]
+#                 pollutants = {
+#                     "PM2.5": dl.pm25 or 0,
+#                     "PM10": dl.pm10 or 0,
+#                     "NO2": dl.no2 or 0,
+#                     "CO": dl.co or 0,
+#                     "SO2": dl.so2 or 0,
+#                     "OZONE": dl.o3 or 0
+#                 }
+                
+#             unique_sites[uid] = {
+#                 "uid": uid, 
+#                 "site_id": name, 
+#                 "lat": item.get('lat'), 
+#                 "lon": item.get('lon'), 
+#                 "current_aqi": int(aqi),
+#                 "pollutants": pollutants  # <-- We are now passing real map data!
+#             }
 
 #     for node_uid, node_data in ACTIVE_CUSTOM_NODES.items():
-#         unique_sites[node_uid] = node_data
+#         dl = db_data.get(node_uid)
+#         pollutants = {"PM2.5": 0, "PM10": 0, "NO2": 0, "CO": 0, "SO2": 0, "OZONE": 0}
+#         if dl:
+#             pollutants = {
+#                 "PM2.5": dl.pm25 or 0, "PM10": dl.pm10 or 0,
+#                 "NO2": dl.no2 or 0, "CO": dl.co or 0,
+#                 "SO2": dl.so2 or 0, "OZONE": dl.o3 or 0
+#             }
+#         unique_sites[node_uid] = {
+#             "uid": node_uid,
+#             "site_id": node_data['site_id'],
+#             "lat": node_data['lat'],
+#             "lon": node_data['lon'],
+#             "current_aqi": node_data['current_aqi'],
+#             "pollutants": pollutants
+#         }
 
 #     return jsonify({"status": "success", "data": {"sites": sorted(list(unique_sites.values()), key=lambda x: x['site_id'])}})
+
 
 # def fetch_and_save_all_india_data():
 #     with app.app_context():
@@ -347,9 +401,7 @@
 #         chart_data = []
 
 #         for log in history:
-#             # THIS IS THE RAW DATE+TIME FOR CSV AND PDF
 #             full_timestamp = log.timestamp.strftime("%Y-%m-%d %H:%M:%S")
-#             # THIS IS THE SHORT TIME FOR CHARTS
 #             formatted_chart_time = log.timestamp.strftime("%I:%M %p")
 
 #             if is_custom:
@@ -388,7 +440,6 @@
 #                     "OZONE": log.o3 or 0 
 #                 })
 
-#         # Append live data point ONLY for standard dashboard load
 #         if not is_custom and not (start_param and end_param):
 #             try:
 #                 live_res = requests.get(f"https://api.waqi.info/feed/@{uid}/?token={TOKEN}", timeout=5).json()
@@ -449,6 +500,9 @@
 
 
 
+
+
+
 import os
 import time
 from datetime import datetime, timedelta
@@ -475,10 +529,16 @@ app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
 
 db = SQLAlchemy(app)
 
+# --- 1. UPDATED SCHEMA WITH GPS TRACKING ---
 class AirQualityLog(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     station_uid = db.Column(db.Integer, nullable=False, index=True)
     timestamp = db.Column(db.DateTime, default=datetime.utcnow, index=True)
+    
+    # New GPS Tracking Columns
+    lat = db.Column(db.Float, nullable=True)
+    lon = db.Column(db.Float, nullable=True)
+    
     pm25 = db.Column(db.Float, nullable=True)
     pm10 = db.Column(db.Float, nullable=True)
     no2 = db.Column(db.Float, nullable=True)
@@ -490,7 +550,8 @@ class AirQualityLog(db.Model):
     gas_raw = db.Column(db.Float, nullable=True)
 
 with app.app_context():
-    db.create_all()
+    # Because we added new columns, this ensures they are created in Supabase
+    db.create_all() 
 
 ACTIVE_CUSTOM_NODES = {
     90001: {
@@ -559,6 +620,7 @@ def vayuwatch_chat():
         print(f"AI Error: {e}")
         return jsonify({"status": "error", "message": f"Server Error: {str(e)}"}), 500
 
+
 @app.route('/api/custom-sensor', methods=['POST'])
 def receive_custom_sensor_data():
     try:
@@ -568,6 +630,7 @@ def receive_custom_sensor_data():
         if not device_uid:
             return jsonify({"status": "error", "message": "Missing UID"}), 400
             
+        # Update live dictionary so map pin moves immediately
         ACTIVE_CUSTOM_NODES[device_uid] = {
             "uid": device_uid,
             "site_id": data.get('name', f"Custom Node {device_uid}"),
@@ -576,9 +639,12 @@ def receive_custom_sensor_data():
             "current_aqi": int(data.get('gas_raw', 50) / 10) 
         }
 
+        # --- 2. UPDATED: Save GPS Location Permanently to DB ---
         new_log = AirQualityLog(
             station_uid=device_uid,
             timestamp=datetime.utcnow(),
+            lat=data.get('lat'),          # <--- GPS latitude
+            lon=data.get('lon'),          # <--- GPS longitude
             temperature=data.get('temperature'),
             humidity=data.get('humidity'),
             gas_raw=data.get('gas_raw'),
@@ -618,15 +684,12 @@ def fetch_bounds(bounds_string):
     except: pass
     return []
 
-
-# --- THE FIX IS IN THIS ROUTE ---
 @app.route('/api/all-stations')
 def get_all_stations():
     raw_stations = []
     with concurrent.futures.ThreadPoolExecutor(max_workers=10) as executor:
         for res in executor.map(fetch_bounds, INDIA_GRID): raw_stations.extend(res)
             
-    # NEW: Fetch the absolute latest Sub-Pollutants from the DB for all stations at once
     subq = db.session.query(
         AirQualityLog.station_uid,
         func.max(AirQualityLog.timestamp).label('maxdate')
@@ -647,19 +710,14 @@ def get_all_stations():
         aqi = item.get('aqi', '-')
         
         if aqi != '-' and not any(b in name.lower() for b in EXCLUSION_LIST) and uid not in unique_sites:
-            # Default empty pollutants
             pollutants = {"PM2.5": 0, "PM10": 0, "NO2": 0, "CO": 0, "SO2": 0, "OZONE": 0}
             
-            # Use the real database values if we have them!
             if uid in db_data:
                 dl = db_data[uid]
                 pollutants = {
-                    "PM2.5": dl.pm25 or 0,
-                    "PM10": dl.pm10 or 0,
-                    "NO2": dl.no2 or 0,
-                    "CO": dl.co or 0,
-                    "SO2": dl.so2 or 0,
-                    "OZONE": dl.o3 or 0
+                    "PM2.5": dl.pm25 or 0, "PM10": dl.pm10 or 0,
+                    "NO2": dl.no2 or 0, "CO": dl.co or 0,
+                    "SO2": dl.so2 or 0, "OZONE": dl.o3 or 0
                 }
                 
             unique_sites[uid] = {
@@ -668,7 +726,7 @@ def get_all_stations():
                 "lat": item.get('lat'), 
                 "lon": item.get('lon'), 
                 "current_aqi": int(aqi),
-                "pollutants": pollutants  # <-- We are now passing real map data!
+                "pollutants": pollutants
             }
 
     for node_uid, node_data in ACTIVE_CUSTOM_NODES.items():
@@ -683,18 +741,17 @@ def get_all_stations():
         unique_sites[node_uid] = {
             "uid": node_uid,
             "site_id": node_data['site_id'],
-            "lat": node_data['lat'],
-            "lon": node_data['lon'],
+            # Prefer the exact coordinates from the latest DB log if they exist
+            "lat": dl.lat if dl and dl.lat else node_data['lat'],
+            "lon": dl.lon if dl and dl.lon else node_data['lon'],
             "current_aqi": node_data['current_aqi'],
             "pollutants": pollutants
         }
 
     return jsonify({"status": "success", "data": {"sites": sorted(list(unique_sites.values()), key=lambda x: x['site_id'])}})
 
-
 def fetch_and_save_all_india_data():
     with app.app_context():
-        print("Starting the India data sweep...")
         raw_stations = []
         with concurrent.futures.ThreadPoolExecutor(max_workers=5) as executor:
             for res in executor.map(fetch_bounds, INDIA_GRID): 
@@ -859,6 +916,8 @@ def get_station_history(uid):
                 chart_data.append({
                     "timestamp": full_timestamp,
                     "time": formatted_chart_time,
+                    "lat": log.lat,  # <-- 3. UPDATED: Send GPS back to React
+                    "lon": log.lon,  # <-- 3. UPDATED: Send GPS back to React
                     "AQI": log.pm25 or 50,
                     "TEMPERATURE": log.temperature or 0,
                     "HUMIDITY": log.humidity or 0,
@@ -891,6 +950,7 @@ def get_station_history(uid):
                     "OZONE": log.o3 or 0 
                 })
 
+        # Append live data point ONLY for standard dashboard load
         if not is_custom and not (start_param and end_param):
             try:
                 live_res = requests.get(f"https://api.waqi.info/feed/@{uid}/?token={TOKEN}", timeout=5).json()
