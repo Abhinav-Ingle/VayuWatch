@@ -1034,22 +1034,23 @@ import Select, { components } from 'react-select';
 import { LineChart, Line, BarChart, Bar, Cell, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from 'recharts';
 import { MapContainer, TileLayer, Marker, Popup, useMap, CircleMarker } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
-import { Analytics } from "@vercel/analytics/react";
+import { Analytics } from "@vercel/analytics/react"
 import L from 'leaflet';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import './App.css';
 import logo from './logo.png';
 
-// Centralized API Base URL (pulls from env variable if available, otherwise defaults to Render URL)
-const API_BASE_URL = process.env.REACT_APP_API_BASE_URL || 'https://vayuwatch.onrender.com';
+// Fix Leaflet icons (Using ES6 imports instead of CommonJS require to prevent bundler crashes)
+import markerIcon2x from 'leaflet/dist/images/marker-icon-2x.png';
+import markerIcon from 'leaflet/dist/images/marker-icon.png';
+import markerShadow from 'leaflet/dist/images/marker-shadow.png';
 
-// Fix Leaflet icons
 delete L.Icon.Default.prototype._getIconUrl;
 L.Icon.Default.mergeOptions({
-  iconRetinaUrl: require('leaflet/dist/images/marker-icon-2x.png'),
-  iconUrl: require('leaflet/dist/images/marker-icon.png'),
-  shadowUrl: require('leaflet/dist/images/marker-shadow.png'),
+  iconRetinaUrl: markerIcon2x,
+  iconUrl: markerIcon,
+  shadowUrl: markerShadow,
 });
 
 const DropdownIndicator = (props) => (
@@ -1138,7 +1139,7 @@ const VayuWatchChat = ({ stationUid, stationName, isLightMode }) => {
     setInput("");
     setLoading(true);
     try {
-      const response = await fetch(`${API_BASE_URL}/api/chat`, {
+      const response = await fetch("https://vayuwatch.onrender.com/api/chat", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ message: userMessage, uid: stationUid, stationName: stationName })
       });
@@ -1359,9 +1360,6 @@ function App() {
   const [rangeEnd, setRangeEnd] = useState(null);
   const [isDownloading, setIsDownloading] = useState(false);
 
-  const selectedMapData = mapStations.find(site => site.uid === selectedUid) || mapStations[0];
-  const stationName = stationDetails?.site_id || selectedMapData?.site_id;
-
   useEffect(() => {
     if (isLightMode) document.body.classList.add('light-mode');
     else document.body.classList.remove('light-mode');
@@ -1369,7 +1367,7 @@ function App() {
 
   useEffect(() => {
     setErrorMessage(null);
-    axios.get(`${API_BASE_URL}/api/all-stations?t=${new Date().getTime()}`)
+    axios.get(`https://vayuwatch.onrender.com/api/all-stations?t=${new Date().getTime()}`)
       .then(response => {
         if(response.data.status === "success" && response.data.data.sites.length > 0) {
             setMapStations(response.data.data.sites);
@@ -1390,8 +1388,8 @@ function App() {
     const fetchStationData = (isInitialLoad = false) => {
       if (isInitialLoad) setLoadingDetails(true);
       
-      const fetchLive = axios.get(`${API_BASE_URL}/api/station/${selectedUid}`);
-      const fetchHistory = axios.get(`${API_BASE_URL}/api/station/${selectedUid}/history`);
+      const fetchLive = axios.get(`https://vayuwatch.onrender.com/api/station/${selectedUid}`);
+      const fetchHistory = axios.get(`https://vayuwatch.onrender.com/api/station/${selectedUid}/history`);
 
       Promise.all([fetchLive, fetchHistory])
         .then(([liveRes, historyRes]) => {
@@ -1405,7 +1403,7 @@ function App() {
           if (isInitialLoad) { setLoadingDetails(false); setHistoryData([]); }
         });
 
-      axios.get(`${API_BASE_URL}/api/station/${selectedUid}/available-dates`)
+      axios.get(`https://vayuwatch.onrender.com/api/station/${selectedUid}/available-dates`)
         .then(res => {
           if (res.data.status === "success") setAvailableDates(res.data.available_dates);
         }).catch(() => {});
@@ -1418,6 +1416,9 @@ function App() {
   }, [selectedUid]);
 
   const handleExecuteDownload = async () => {
+    const currentStationData = mapStations.find(site => site.uid === selectedUid) || mapStations[0];
+    const currentStationName = stationDetails?.site_id || currentStationData?.site_id || "Unknown_Station";
+
     if (!rangeStart || !rangeEnd) {
       alert("Please select both a start and end date.");
       return;
@@ -1426,7 +1427,7 @@ function App() {
     setIsDownloading(true);
     
     try {
-      const res = await axios.get(`${API_BASE_URL}/api/station/${selectedUid}/history?start=${rangeStart}&end=${rangeEnd}`);
+      const res = await axios.get(`https://vayuwatch.onrender.com/api/station/${selectedUid}/history?start=${rangeStart}&end=${rangeEnd}`);
       const exportData = res.data.data;
 
       if (!exportData || exportData.length === 0) {
@@ -1438,7 +1439,7 @@ function App() {
       if (exportFormat === 'csv') {
         const headers = ["Date & Time", "AQI", "PM2.5", "PM10", "NO2", "CO", "SO2", "OZONE", "Temperature", "Humidity"];
         const csvRows = exportData.map(row => {
-          const timeVal = row.timestamp || row.time;
+          const timeVal = `"${row.timestamp || row.time}"`; 
           return [timeVal, row.AQI, row['PM2.5'], row.PM10, row.NO2, row.CO, row.SO2, row.OZONE, row.TEMPERATURE || 'NA', row.HUMIDITY || 'NA'].join(',');
         });
         const csvContent = [headers.join(','), ...csvRows].join('\n');
@@ -1446,7 +1447,7 @@ function App() {
         const url = URL.createObjectURL(blob);
         const link = document.createElement('a');
         link.href = url;
-        link.setAttribute('download', `VayuWatch_${stationName?.replace(/\s+/g, '_')}_${rangeStart}_to_${rangeEnd}.csv`);
+        link.setAttribute('download', `VayuWatch_${currentStationName.replace(/\s+/g, '_')}_${rangeStart}_to_${rangeEnd}.csv`);
         document.body.appendChild(link);
         link.click();
         document.body.removeChild(link);
@@ -1457,603 +1458,293 @@ function App() {
         doc.setFontSize(18); doc.setTextColor(59, 130, 246);
         doc.text("VayuWatch Air Quality Report", 14, 20);
         doc.setFontSize(11); doc.setTextColor(50, 50, 50);
-        doc.text(`Station: ${stationName}`, 14, 30);
+        doc.text(`Station: ${currentStationName}`, 14, 30);
         doc.text(`Range: ${rangeStart} to ${rangeEnd}`, 14, 37);
 
-        const tableColumn = ["Date & Time", "AQI", "PM2.5", "PM10", "NO2", "CO", "SO2", "O3", "Temp", "Hum"];
-        const tableRows = exportData.map(row => {
-          const timeVal = row.timestamp || row.time;
-          return [
-            timeVal, row.AQI || "-", row['PM2.5'] || "-", row.PM10 || "-", row.NO2 || "-", row.CO || "-", row.SO2 || "-", row.OZONE || "-", 
-            row.TEMPERATURE ? `${row.TEMPERATURE}°C` : "-", row.HUMIDITY ? `${row.HUMIDITY}%` : "-"
-          ]
-        });
+        const tableColumn = ["Date & Time", "AQI", "PM2.5", "PM10", "NO2", "CO", "SO2", "OZONE", "Temp", "Humidity"];
+        const tableRows = exportData.map(row => [
+          row.timestamp || row.time, row.AQI, row['PM2.5'], row.PM10, row.NO2, row.CO, row.SO2, row.OZONE, row.TEMPERATURE || 'NA', row.HUMIDITY || 'NA'
+        ]);
 
-        autoTable(doc, {
-          head: [tableColumn], body: tableRows, startY: 45, theme: 'striped',
-          styles: { fontSize: 8, halign: 'center', cellPadding: 2 },
-          headStyles: { fillColor: [59, 130, 246], textColor: 255 }
-        });
-        
-        doc.save(`VayuWatch_${stationName?.replace(/\s+/g, '_')}_${rangeStart}_to_${rangeEnd}.pdf`);
+        autoTable(doc, { startY: 45, head: [tableColumn], body: tableRows, theme: 'grid', headStyles: { fillColor: [59, 130, 246] } });
+        doc.save(`VayuWatch_${currentStationName.replace(/\s+/g, '_')}_${rangeStart}_to_${rangeEnd}.pdf`);
       }
-
       setShowExportModal(false);
-      setRangeStart(null);
-      setRangeEnd(null);
-      
-    } catch (error) {
-      alert("Failed to fetch data for export.");
+    } catch (e) {
+      alert("Error generating download. Please try a different date range.");
     }
-    
     setIsDownloading(false);
   };
 
-  const renderModalCalendar = () => {
-    const year = calendarMonth.getFullYear();
-    const month = calendarMonth.getMonth();
-    const firstDayIndex = new Date(year, month, 1).getDay();
-    const totalDays = new Date(year, month + 1, 0).getDate();
-    const cells = [];
-    
-    for (let i = 0; i < firstDayIndex; i++) { 
-      cells.push(<div key={`empty-${i}`} className="calendar-day-cell" style={{visibility: 'hidden'}} />); 
-    }
-    
-    for (let day = 1; day <= totalDays; day++) {
-      const dateString = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-      const hasData = availableDates.includes(dateString);
-      const isSelected = (pickingDate === 'start' && rangeStart === dateString) || 
-                         (pickingDate === 'end' && rangeEnd === dateString) ||
-                         (rangeStart === dateString) || (rangeEnd === dateString);
-      
-      cells.push(
-        <button
-          key={day}
-          className={`calendar-day-cell ${hasData ? 'calendar-day-has-data' : ''} ${isSelected ? 'calendar-day-selected' : ''}`}
-          onClick={() => {
-            if (pickingDate === 'start') {
-              setRangeStart(dateString); setPickingDate(null);
-            } else if (pickingDate === 'end') {
-              if (rangeStart && new Date(dateString) < new Date(rangeStart)) {
-                alert("End date cannot be before start date!");
-              } else {
-                setRangeEnd(dateString); setPickingDate(null);
-              }
-            }
-          }}
-        >
-          {day}
-        </button>
-      );
-    }
-    return cells;
-  };
-
-  const handleLocateMe = () => {
-    if (!navigator.geolocation) { alert("Geolocation not supported."); return; }
-    setIsLocating(true);
-    navigator.geolocation.getCurrentPosition(
-      (position) => {
-        const userLat = position.coords.latitude; const userLon = position.coords.longitude;
-        setUserLocation({ lat: userLat, lon: userLon });
-        if (mapStations.length === 0) { setIsLocating(false); return; }
-
-        let nearestStation = null; let minDistance = Infinity;
-        mapStations.forEach(station => {
-          const dist = getDistanceFromLatLonInKm(userLat, userLon, station.lat, station.lon);
-          if (dist < minDistance) { minDistance = dist; nearestStation = station; }
-        });
-
-        if (nearestStation) {
-          setSelectedUid(nearestStation.uid);
-          setMapBounds([[userLat, userLon], [nearestStation.lat, nearestStation.lon]]);
-          setActiveChart('AQI'); setActiveViewTab('overview');
-        }
-        setIsLocating(false);
-      },
-      (error) => { alert("Unable to retrieve your location."); setIsLocating(false); },
-      { timeout: 10000, enableHighAccuracy: true } 
-    );
-  };
-
-  if (loadingMap) {
-    return (
-      <div className="loader-container">
-        <div className="radar-spinner"></div><div className="loading-text">Scanning ALL Indian Stations...</div>
-      </div>
-    );
-  }
-
-  if (errorMessage) {
-    return (
-      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', minHeight: '80vh', padding: '20px', textAlign: 'center', color: 'var(--text-main)' }}>
-        <div style={{ fontSize: '48px', marginBottom: '15px' }}>⚠️</div>
-        <h2 style={{ color: '#ef4444', marginBottom: '10px' }}>Server Connection Failed</h2>
-        <p style={{ color: 'var(--text-muted)', maxWidth: '500px', marginBottom: '20px', lineHeight: '1.5' }}>{errorMessage}</p>
-        <button 
-          onClick={() => window.location.reload()} 
-          style={{ padding: '10px 24px', backgroundColor: 'var(--accent)', color: 'white', border: 'none', borderRadius: '8px', cursor: 'pointer', fontWeight: 'bold' }}
-        >
-          Retry Connection
-        </button>
-      </div>
-    );
-  }
-  
-  if (mapStations.length === 0) return <div style={{ padding: '50px', color: 'white' }}>Waiting for data...</div>;
-
-  const pollutants = stationDetails?.pollutants || {};
-  const aqi = stationDetails?.current_aqi || selectedMapData?.current_aqi;
-  const stationTimestamp = stationDetails?.last_update || "Fetching..."; 
-  const colors = ['#a855f7', '#3b82f6', '#14b8a6', '#f43f5e', '#f59e0b', '#ec4899', '#84cc16'];
-
-  const activePollutantEntries = Object.entries(pollutants).filter(
-    ([_, val]) => val !== null && val !== undefined && val !== "NA" && val !== 0
-  );
-  const activePollutantKeys = activePollutantEntries.map(([k]) => k);
-
-  const getNaqiStatus = (value) => {
-    if (value <= 50) return { label: 'Good', bg: '#00b050', text: '#fff', advice: 'Minimal impact' }; 
-    if (value <= 100) return { label: 'Satisfactory', bg: '#92d050', text: '#121826', advice: 'Minor breathing discomfort' }; 
-    if (value <= 200) return { label: 'Moderate', bg: '#facc15', text: '#121826', advice: 'Breathing discomfort to sensitive people' }; 
-    if (value <= 300) return { label: 'Poor', bg: '#fb923c', text: '#121826', advice: 'Breathing discomfort on prolonged exposure' }; 
-    if (value <= 400) return { label: 'Very Poor', bg: '#ef4444', text: '#fff', advice: 'Respiratory illness on prolonged exposure' }; 
-    return { label: 'Severe', bg: '#9f1239', text: '#fff', advice: 'Affects healthy people seriously' }; 
-  };
-
-  const status = getNaqiStatus(aqi);
-
-  let comprehensiveData = historyData.length > 0 ? historyData : [];
-  if (historyData.length === 0 && stationDetails) {
-      const singlePoint = { time: 'Now', AQI: aqi };
-      Object.keys(pollutants).forEach(k => { singlePoint[k] = pollutants[k] === "NA" ? 0 : pollutants[k]; });
-      comprehensiveData = [singlePoint];
-  }
-
-  const filteredHistoryData = comprehensiveData.slice(-timeRange);
-
-  let specificChartTitle = activeChart;
-  let specificChartValue = aqi;
-  let isAqiChart = activeChart === 'AQI';
-  if (!isAqiChart && pollutants[activeChart]) specificChartValue = pollutants[activeChart] === "NA" ? 0 : pollutants[activeChart];
-
-  const specificBarHistory = filteredHistoryData.map(item => ({ time: item.time, value: Number(item[activeChart] || 0) }));
-
-  const activeAlerts = activePollutantEntries
-    .map(([name, value]) => {
-      const standardLimit = 100; const ratio = value / standardLimit; 
-      let severityLabel = "Warning"; let severityColor = "#fb923c"; 
-      if (ratio > 2.0) { severityLabel = "Critical"; severityColor = "#ef4444"; }
-      if (ratio > 3.0) { severityLabel = "Hazardous"; severityColor = "#9f1239"; }
-      return { name, value, limit: standardLimit, unit: "Index Score", isViolating: value > standardLimit, severityColor, severityLabel };
-    }).filter(p => p && p.isViolating).sort((a, b) => (b.value) - (a.value)); 
-
-  const createNumberedIcon = (aqiValue, bgColor, textColor) => {
-    return L.divIcon({
-      className: 'custom-div-icon',
-      html: `<div style="background-color: ${bgColor}; color: ${textColor}; width: 28px; height: 28px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; border: 2px solid rgba(255,255,255,0.2); box-shadow: 0 2px 5px rgba(0,0,0,0.5);">${aqiValue}</div>`,
-      iconSize: [28, 28], iconAnchor: [14, 14], popupAnchor: [0, -14]
-    });
-  };
-
-  const gridColor = isLightMode ? "#e2e8f0" : "#334155";
-  const axisColor = isLightMode ? "#64748b" : "#94a3b8";
-  const tooltipBg = isLightMode ? "#ffffff" : "#0f172a";
-  const tooltipBorder = isLightMode ? "#e2e8f0" : "#334155";
-  const tooltipText = isLightMode ? "#0f172a" : "#ffffff";
-
-  const currentTimestamp = new Date().getTime();
-  
-  const customTrailPoints = historyData
-    .filter(log => {
-      if (!log.lat || !log.lon) return false;
-      const logTime = new Date(log.timestamp).getTime();
-      const ageInMinutes = (currentTimestamp - logTime) / (1000 * 60);
-      return ageInMinutes <= 60;
-    })
-    .map(log => ({
-      lat: log.lat,
-      lon: log.lon,
-      aqi: log.AQI,
-      time: log.time,
-      pm25: log['PM2.5'],
-      pm10: log['PM10'],
-      no2: log['NO2'],
-      co: log['CO'],
-      so2: log['SO2'],
-      o3: log['OZONE'],
-      temp: log['TEMPERATURE'],
-      hum: log['HUMIDITY']
-    }));
-
   return (
     <div className="app-container">
-      {/* THE EXPORT MODAL POPUP */}
-      {showExportModal && (
-        <div className="export-modal-overlay">
-          <div className="export-modal">
-            <div className="export-modal-header">
-              <h3>⬇️ Download Station Data</h3>
-            </div>
-            
-            <div className="export-modal-section">
-              <label>1. Select Format</label>
-              <div className="export-format-toggles">
-                <button 
-                  className={`format-btn ${exportFormat === 'csv' ? 'active' : ''}`}
-                  onClick={() => setExportFormat('csv')}
-                >CSV Spreadsheet</button>
-                <button 
-                  className={`format-btn ${exportFormat === 'pdf' ? 'active' : ''}`}
-                  onClick={() => setExportFormat('pdf')}
-                >PDF Report</button>
-              </div>
+      {/* HEADER */}
+      <header className="header">
+        <div className="logo-area">
+          <img src={logo} alt="VayuWatch Logo" className="app-logo" />
+          <span className="logo-text">VayuWatch</span>
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '15px' }}>
+          <button className="theme-toggle-btn" onClick={() => setIsLightMode(!isLightMode)} title="Toggle Light/Dark Mode">
+            {isLightMode ? '🌙' : '☀️'}
+          </button>
+          <div className="view-tabs">
+            <button className={`view-tab-btn ${activeViewTab === 'overview' ? 'active' : ''}`} onClick={() => setActiveViewTab('overview')}>Dashboard</button>
+            <button className={`view-tab-btn ${activeViewTab === 'info' ? 'active' : ''}`} onClick={() => setActiveViewTab('info')}>NAQI & Info</button>
+          </div>
+        </div>
+      </header>
+
+      {/* ERROR BANNER */}
+      {errorMessage && (
+        <div style={{ backgroundColor: '#fee2e2', color: '#991b1b', padding: '15px 20px', margin: '20px', borderRadius: '10px', border: '1px solid #f87171', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <span><strong>Connection Notice:</strong> {errorMessage}</span>
+          <button onClick={() => window.location.reload()} style={{ backgroundColor: '#991b1b', color: 'white', border: 'none', padding: '6px 12px', borderRadius: '6px', cursor: 'pointer' }}>Retry</button>
+        </div>
+      )}
+
+      {/* MAIN BODY */}
+      {activeViewTab === 'info' ? (
+        <div className="main-content-single"><InformationView /></div>
+      ) : (
+        <div className="main-grid">
+          {/* LEFT PANEL */}
+          <div className="left-panel">
+            <div className="panel station-selector-panel">
+              <label className="section-label">Select Monitoring Station</label>
+              <Select
+                options={mapStations.map(s => ({ value: s.uid, label: s.site_id }))}
+                value={mapStations.find(s => s.uid === selectedUid) ? { value: selectedUid, label: mapStations.find(s => s.uid === selectedUid).site_id } : null}
+                onChange={(opt) => setSelectedUid(opt.value)}
+                styles={getSearchStyles(isLightMode)}
+                components={{ DropdownIndicator }}
+                isLoading={loadingMap}
+                placeholder="Search monitoring station..."
+              />
             </div>
 
-            <div className="export-modal-section" style={{position: 'relative'}}>
-              <label>2. Select Date Range</label>
-              <div className="export-date-row">
-                <button 
-                  className="date-picker-btn"
-                  style={{borderColor: pickingDate === 'start' ? 'var(--accent)' : 'var(--border-hover)'}}
-                  onClick={() => setPickingDate(pickingDate === 'start' ? null : 'start')}
-                >
-                  <span>Start Date</span>
-                  {rangeStart || 'YYYY-MM-DD'}
-                </button>
-                <button 
-                  className="date-picker-btn"
-                  style={{borderColor: pickingDate === 'end' ? 'var(--accent)' : 'var(--border-hover)'}}
-                  onClick={() => setPickingDate(pickingDate === 'end' ? null : 'end')}
-                >
-                  <span>End Date</span>
-                  {rangeEnd || 'YYYY-MM-DD'}
-                </button>
+            {loadingDetails || !stationDetails ? (
+              <div className="panel" style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '300px' }}>
+                <div className="loading-spinner"></div>
               </div>
-
-              {/* CALENDAR POPOVER */}
-              {pickingDate && (
-                <div className="modal-calendar-popover">
-                  <div className="calendar-header">
-                    <button onClick={() => setCalendarMonth(new Date(calendarMonth.setMonth(calendarMonth.getMonth() - 1)))}>◀</button>
-                    <span>{calendarMonth.toLocaleString('default', { month: 'long', year: 'numeric' })}</span>
-                    <button onClick={() => setCalendarMonth(new Date(calendarMonth.setMonth(calendarMonth.getMonth() + 1)))}>▶</button>
+            ) : (
+              <>
+                <div className="panel aqi-highlight-panel">
+                  <div className="aqi-top-row">
+                    <div>
+                      <span className="station-title">{stationDetails.site_id}</span>
+                      <div className="status-badge" style={{ backgroundColor: stationDetails.aqi_color || '#3b82f6' }}>
+                        {stationDetails.aqi_category || 'Active'}
+                      </div>
+                    </div>
+                    <LiveClock serverUpdateTime={stationDetails.last_updated} />
                   </div>
-                  <div className="calendar-days-grid">
-                    {['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].map(d => (<div key={d} className="calendar-day-label">{d}</div>))}
-                    {renderModalCalendar()}
-                  </div>
-                  <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '10px', textAlign: 'center' }}>
-                    Select <b>{pickingDate === 'start' ? 'Start Date' : 'End Date'}</b>
+                  <div className="aqi-score-container">
+                    <div className="aqi-main-value">
+                      <span className="aqi-number" style={{ color: stationDetails.aqi_color || 'var(--text-main)' }}>
+                        {stationDetails.current_aqi}
+                      </span>
+                      <span className="aqi-label">AQI Score</span>
+                    </div>
+                    <HalfGauge value={stationDetails.current_aqi} max={500} color={stationDetails.aqi_color || '#3b82f6'} />
                   </div>
                 </div>
-              )}
+
+                <div className="panel metrics-grid">
+                  {[
+                    { label: 'PM2.5', val: stationDetails.pollutants?.['PM2.5'], max: 250, unit: 'µg/m³' },
+                    { label: 'PM10', val: stationDetails.pollutants?.PM10, max: 400, unit: 'µg/m³' },
+                    { label: 'NO2', val: stationDetails.pollutants?.NO2, max: 200, unit: 'ppb' },
+                    { label: 'CO', val: stationDetails.pollutants?.CO, max: 10, unit: 'mg/m³' },
+                    { label: 'SO2', val: stationDetails.pollutants?.SO2, max: 100, unit: 'ppb' },
+                    { label: 'OZONE', val: stationDetails.pollutants?.OZONE, max: 200, unit: 'ppb' },
+                  ].map((item, idx) => (
+                    <div key={idx} className="metric-card">
+                      <div className="metric-header">
+                        <span className="metric-name">{item.label}</span>
+                        <span className="metric-val">{item.val ?? 'N/A'} <span style={{fontSize: '10px', color: 'var(--text-muted)'}}>{item.unit}</span></span>
+                      </div>
+                      <Sparkline currentValue={item.val || 10} color={stationDetails.aqi_color || '#3b82f6'} />
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
+
+          {/* RIGHT PANEL */}
+          <div className="right-panel">
+            <div className="panel map-panel-wrapper">
+              <div className="map-toolbar">
+                <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                  <span style={{ fontSize: '12px', fontWeight: '600', color: 'var(--text-muted)' }}>Map View:</span>
+                  <select 
+                    value={mapParameter} 
+                    onChange={(e) => setMapParameter(e.target.value)}
+                    style={{ background: 'var(--bg-main)', color: 'var(--text-main)', border: '1px solid var(--border-hover)', padding: '4px 8px', borderRadius: '6px', fontSize: '12px', outline: 'none' }}
+                  >
+                    <option value="AQI">Overall AQI</option>
+                    <option value="PM2.5">PM2.5</option>
+                    <option value="PM10">PM10</option>
+                    <option value="NO2">NO2</option>
+                    <option value="CO">CO</option>
+                    <option value="SO2">SO2</option>
+                    <option value="OZONE">Ozone</option>
+                  </select>
+                </div>
+                <button 
+                  className={`locate-btn ${isLocating ? 'loading' : ''}`}
+                  onClick={() => {
+                    setIsLocating(true);
+                    if (navigator.geolocation) {
+                      navigator.geolocation.getCurrentPosition(
+                        (position) => {
+                          const userLat = position.coords.latitude;
+                          const userLon = position.coords.longitude;
+                          setUserLocation([userLat, userLon]);
+                          setIsLocating(false);
+
+                          if (mapStations.length > 0) {
+                            let nearest = mapStations[0];
+                            let minDist = getDistanceFromLatLonInKm(userLat, userLon, nearest.lat, nearest.lon);
+                            mapStations.forEach(st => {
+                              const d = getDistanceFromLatLonInKm(userLat, userLon, st.lat, st.lon);
+                              if (d < minDist) { minDist = d; nearest = st; }
+                            });
+                            setSelectedUid(nearest.uid);
+                            setMapBounds([[userLat, userLon], [nearest.lat, nearest.lon]]);
+                          }
+                        },
+                        () => { setIsLocating(false); alert("Unable to retrieve your location."); },
+                        { timeout: 10000 }
+                      );
+                    } else { setIsLocating(false); alert("Geolocation is not supported by your browser"); }
+                  }}
+                >
+                  📍 Find Nearest Station
+                </button>
+              </div>
+
+              <div className="map-container">
+                <MapContainer center={[20.5937, 78.9629]} zoom={5} style={{ height: '100%', width: '100%', borderRadius: '12px' }}>
+                  <TileLayer url={isLightMode ? "https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{z}.png" : "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{z}.png"} />
+                  <MapUpdater center={stationDetails ? [stationDetails.lat, stationDetails.lon] : null} bounds={mapBounds} />
+                  
+                  {userLocation && (
+                    <AutoPopupMarker position={userLocation} icon={userLocationIcon}>
+                      <div style={{ color: '#000', fontWeight: 'bold' }}>You are here</div>
+                    </AutoPopupMarker>
+                  )}
+
+                  {mapStations.map((site) => {
+                    const isSelected = site.uid === selectedUid;
+                    const val = mapParameter === 'AQI' ? (site.aqi || 50) : (site.pollutants?.[mapParameter] || 20);
+                    let color = '#22c55e';
+                    if (val > 50) color = '#84cc16';
+                    if (val > 100) color = '#eab308';
+                    if (val > 200) color = '#f97316';
+                    if (val > 300) color = '#ef4444';
+                    if (val > 400) color = '#9f1239';
+
+                    return (
+                      <CircleMarker
+                        key={site.uid}
+                        center={[site.lat, site.lon]}
+                        radius={isSelected ? 10 : 6}
+                        pathOptions={{ color: isSelected ? '#ffffff' : color, fillColor: color, fillOpacity: 0.8, weight: isSelected ? 3 : 1 }}
+                        eventHandlers={{ click: () => setSelectedUid(site.uid) }}
+                      >
+                        <Popup>
+                          <strong>{site.site_id}</strong><br />
+                          {mapParameter}: {val}
+                        </Popup>
+                      </CircleMarker>
+                    );
+                  })}
+                </MapContainer>
+              </div>
             </div>
 
-            <div className="export-actions">
-              <button className="btn-cancel" onClick={() => { setShowExportModal(false); setPickingDate(null); setRangeStart(null); setRangeEnd(null); }}>Cancel</button>
-              <button 
-                className="btn-download" 
-                onClick={handleExecuteDownload}
-                disabled={!rangeStart || !rangeEnd || isDownloading}
-              >
-                {isDownloading ? 'Generating...' : 'Download File'}
+            {/* CHARTS PANEL */}
+            <div className="panel chart-panel">
+              <div className="chart-toolbar">
+                <div style={{ display: 'flex', gap: '8px' }}>
+                  {['AQI', 'PM2.5', 'PM10', 'NO2', 'CO', 'SO2', 'OZONE'].map(param => (
+                    <button key={param} className={`chart-tab ${activeChart === param ? 'active' : ''}`} onClick={() => setActiveChart(param)}>
+                      {param}
+                    </button>
+                  ))}
+                </div>
+                <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
+                  <div style={{ display: 'flex', gap: '4px' }}>
+                    {[12, 24, 48].map(hrs => (
+                      <button key={hrs} className={`time-pill ${timeRange === hrs ? 'active' : ''}`} onClick={() => setTimeRange(hrs)}>
+                        {hrs}h
+                      </button>
+                    ))}
+                  </div>
+                  <button className="export-trigger-btn" onClick={() => setShowExportModal(true)} title="Export CSV / PDF">
+                    📥 Export
+                  </button>
+                </div>
+              </div>
+
+              <div className="chart-wrapper">
+                <ResponsiveContainer width="100%" height="100%">
+                  <LineChart data={historyData.slice(-timeRange)}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="var(--border-color)" />
+                    <XAxis dataKey="time" stroke="var(--text-muted)" fontSize={11} tickFormatter={(t) => t ? t.slice(-5) : ''} />
+                    <YAxis stroke="var(--text-muted)" fontSize={11} />
+                    <Tooltip contentStyle={{ backgroundColor: 'var(--bg-panel)', borderColor: 'var(--border-hover)', color: 'var(--text-main)', borderRadius: '8px' }} />
+                    <Line type="monotone" dataKey={activeChart} stroke="var(--accent)" strokeWidth={3} dot={false} activeDot={{ r: 6 }} />
+                  </LineChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* EXPORT MODAL */}
+      {showExportModal && (
+        <div className="modal-backdrop">
+          <div className="modal-card">
+            <h3>Export Air Quality Data</h3>
+            <p style={{fontSize: '13px', color: 'var(--text-muted)', marginBottom: '20px'}}>Select format and date range for your report download.</p>
+            
+            <div style={{display: 'flex', gap: '15px', marginBottom: '20px'}}>
+              <label style={{display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer'}}>
+                <input type="radio" name="format" checked={exportFormat === 'csv'} onChange={() => setExportFormat('csv')} /> CSV Spreadsheet
+              </label>
+              <label style={{display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer'}}>
+                <input type="radio" name="format" checked={exportFormat === 'pdf'} onChange={() => setExportFormat('pdf')} /> PDF Document
+              </label>
+            </div>
+
+            <div style={{marginBottom: '20px'}}>
+              <label style={{fontSize: '12px', fontWeight: 'bold', display: 'block', marginBottom: '8px'}}>Select Date Range:</label>
+              <div style={{display: 'flex', gap: '10px'}}>
+                <input type="date" value={rangeStart || ''} onChange={(e) => setRangeStart(e.target.value)} style={{flex: 1, padding: '8px', borderRadius: '6px', background: 'var(--bg-main)', color: 'var(--text-main)', border: '1px solid var(--border-hover)'}} />
+                <input type="date" value={rangeEnd || ''} onChange={(e) => setRangeEnd(e.target.value)} style={{flex: 1, padding: '8px', borderRadius: '6px', background: 'var(--bg-main)', color: 'var(--text-main)', border: '1px solid var(--border-hover)'}} />
+              </div>
+            </div>
+
+            <div style={{display: 'flex', justifyContent: 'flex-end', gap: '10px'}}>
+              <button onClick={() => setShowExportModal(false)} style={{padding: '8px 16px', background: 'transparent', border: '1px solid var(--border-hover)', color: 'var(--text-main)', borderRadius: '6px', cursor: 'pointer'}}>Cancel</button>
+              <button onClick={handleExecuteDownload} disabled={isDownloading} style={{padding: '8px 16px', background: 'var(--accent)', border: 'none', color: 'white', borderRadius: '6px', cursor: 'pointer', fontWeight: 'bold'}}>
+                {isDownloading ? 'Generating...' : 'Download'}
               </button>
             </div>
           </div>
         </div>
       )}
 
-      <div className="sidebar"><div style={{ cursor: 'pointer', transition: 'transform 0.2s', ':hover': { transform: 'scale(1.05)' } }}><img src={logo} alt="VayuWatch Logo" style={{ width: '46px', height: '46px' }} /></div></div>
-      <div className="main-content">
-        <header className="header">
-          <div className="header-left">
-            <div className="header-title">
-              <div className="header-logo-mobile"><img src={logo} alt="VayuWatch Logo" style={{ width: '40px', height: '40px' }} /></div>
-              <div className="header-text-block"><span style={{ fontSize: '24px', letterSpacing: '-0.5px' }}>VayuWatch</span><span className="header-subtitle">Indian Air Quality Monitor</span></div>
-            </div>
-            <div className="search-wrapper">
-              <div className="search-container">
-                <Select components={{ DropdownIndicator }} options={mapStations.map(site => ({ value: site.uid, label: site.site_id }))} value={selectedMapData ? { value: selectedMapData.uid, label: selectedMapData.site_id } : null}
-                  onChange={(opt) => { setSelectedUid(opt.value); setMapBounds(null); setActiveChart('AQI'); setActiveViewTab('overview'); }} styles={getSearchStyles(isLightMode)} placeholder="Search station or city..." isSearchable={true} />
-              </div>
-              <button className="locate-btn" onClick={handleLocateMe} disabled={isLocating} title="Find nearest station">{isLocating ? "⏳" : "📍"}</button>
-            </div>
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '20px' }}>
-            <LiveClock serverUpdateTime={stationTimestamp} />
-            <button className="theme-toggle-btn" onClick={() => setIsLightMode(!isLightMode)} title={isLightMode ? "Switch to Dark Mode" : "Switch to Light Mode"}>{isLightMode ? '🌙' : '☀️'}</button>
-          </div>
-        </header>
-
-        <div className="top-nav">
-          <button className={`nav-tab ${activeViewTab === 'overview' ? 'active' : ''}`} onClick={() => setActiveViewTab('overview')}>Overview</button>
-          <button className={`nav-tab ${activeViewTab === 'maps' ? 'active' : ''}`} onClick={() => setActiveViewTab('maps')}>Maps</button>
-          <button className={`nav-tab ${activeViewTab === 'information' ? 'active' : ''}`} onClick={() => setActiveViewTab('information')}>Information</button>
-        </div>
-
-        <div style={{ opacity: loadingDetails ? 0.4 : 1, transition: 'opacity 0.3s ease', pointerEvents: loadingDetails ? 'none' : 'auto' }}>
-          {activeViewTab === 'overview' && (
-            <div className="dashboard-grid">
-              <div className="left-column">
-                <div style={{ marginBottom: '5px', padding: '0 10px' }}>
-                  <h2 style={{ marginTop: 0, marginBottom: '8px', fontSize: '18px', color: 'var(--text-main)', fontWeight: 600 }}>Real-Time Atmospheric Monitoring</h2>
-                  <p style={{ fontSize: '14px', color: 'var(--text-muted)', lineHeight: '1.5', margin: 0 }}>Welcome to VayuWatch. This interface actively monitors the NAQI and critical atmospheric pollutants using real-time telemetry. Select any parameter below to analyze localized environmental trends.</p>
-                </div>
-
-                <div className={`hero-card interactive-card ${activeChart === 'AQI' ? 'active-card' : ''}`} style={{ backgroundColor: status.bg }} onClick={() => setActiveChart('AQI')}>
-                  <div><div className="hero-aqi-number" style={{ color: status.text }}>{aqi}</div><div style={{ fontSize: '14px', fontWeight: 'bold', opacity: 0.8, color: status.text }}>Indian NAQI</div></div>
-                  <div style={{ color: status.text }}><div className="hero-aqi-label">{status.label}</div><div className="hero-health-advice">{status.advice}</div></div>
-                  <div className="hero-station-info" style={{ color: status.text, borderLeftColor: `${status.text}40`, borderTopColor: `${status.text}40` }}>
-                    <div style={{ fontSize: '13px', fontWeight: 'bold', opacity: 0.8, textTransform: 'uppercase', marginBottom: '5px' }}>Monitoring Station</div>
-                    <div style={{ fontSize: '18px', fontWeight: '700', maxWidth: '280px', lineHeight: '1.2' }}>{stationName}</div>
-                  </div>
-                </div>
-
-                <div className="panel">
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '15px', flexWrap: 'wrap', gap: '10px' }}>
-                    <h3 style={{ margin: 0 }}>Comprehensive Pollutant Trend</h3>
-                    
-                    <div style={{ display: 'flex', gap: '15px', alignItems: 'center' }}>
-                      <button 
-                        onClick={() => setShowExportModal(true)}
-                        style={{ background: 'transparent', color: 'var(--text-main)', border: '1px solid var(--border-color)', padding: '5px 12px', borderRadius: '6px', fontSize: '12px', fontWeight: '600', cursor: 'pointer', transition: '0.2s' }}
-                        onMouseOver={(e) => { e.currentTarget.style.borderColor = 'var(--accent)'; e.currentTarget.style.color = 'var(--accent)'; }}
-                        onMouseOut={(e) => { e.currentTarget.style.borderColor = 'var(--border-color)'; e.currentTarget.style.color = 'var(--text-main)'; }}
-                      >
-                        ⬇️ Download Data
-                      </button>
-
-                      <div style={{ display: 'flex', backgroundColor: 'var(--bg-main)', borderRadius: '8px', padding: '4px', border: '1px solid var(--border-color)' }}>
-                        {[6, 12, 24].map(hours => (
-                          <button
-                            key={hours}
-                            onClick={() => setTimeRange(hours)}
-                            style={{
-                              background: timeRange === hours ? 'var(--accent)' : 'transparent',
-                              color: timeRange === hours ? '#fff' : 'var(--text-muted)',
-                              border: 'none', padding: '4px 12px', borderRadius: '6px', fontSize: '12px', fontWeight: '600', cursor: 'pointer'
-                            }}
-                          >
-                            {hours}h
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div style={{ height: '300px', width: '100%' }}>
-                    <ResponsiveContainer>
-                      <LineChart data={filteredHistoryData} margin={{ top: 10, right: 20, left: -20, bottom: 0 }}>
-                        <CartesianGrid strokeDasharray="3 3" stroke={gridColor} vertical={false} />
-                        <XAxis dataKey="time" stroke={axisColor} tick={{fontSize: 12}} />
-                        <YAxis stroke={axisColor} tick={{fontSize: 12}} />
-                        <Tooltip contentStyle={{ backgroundColor: tooltipBg, borderColor: tooltipBorder, color: tooltipText }} />
-                        <Legend wrapperStyle={{ paddingTop: '15px' }} />
-                        
-                        {activePollutantKeys.map((key, index) => (
-                          <Line key={key} type="monotone" dataKey={key} stroke={colors[index % colors.length]} strokeWidth={3} dot={{r: 4, fill: 'var(--bg-main)', strokeWidth: 2}} />
-                        ))}
-                      </LineChart>
-                    </ResponsiveContainer>
-                  </div>
-                </div>
-
-                <div className="panel">
-                  <h3>Current Pollutants Breakdown</h3>
-                  <div className="pollutant-grid">
-                    {activePollutantEntries.length > 0 ? activePollutantEntries.map(([name, rawValue], index) => {
-                      const color = colors[index % colors.length];
-                      const gaugeValue = typeof rawValue === 'number' ? rawValue : parseFloat(rawValue) || 0;
-                      return (
-                        <div className={`kpi-card interactive-card ${activeChart === name ? 'active-card' : ''}`} key={name} onClick={() => setActiveChart(name)}>
-                          <div className="kpi-header"><h4 style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '0 0 15px 0' }}>{name}</h4></div>
-                          <div className="kpi-top-row"><div className="kpi-text"><h2>{rawValue} {name !== 'TEMPERATURE' && name !== 'HUMIDITY' && name !== 'GAS_RAW' && <span className="kpi-unit">iAQI</span>}</h2></div><HalfGauge value={gaugeValue} max={150} color={color} /></div>
-                          <Sparkline currentValue={gaugeValue} color={color} />
-                        </div>
-                      );
-                    }) : (
-                      <div style={{ color: 'var(--text-muted)', fontStyle: 'italic', padding: '10px' }}>No active pollutants detected.</div>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              <div className="right-column">
-                <div className="panel" style={{ padding: '10px' }}>
-                  <div style={{ height: '350px', width: '100%', borderRadius: '12px', overflow: 'hidden', position: 'relative' }}>
-                    
-                    <select 
-                      value={mapParameter}
-                      onChange={(e) => setMapParameter(e.target.value)}
-                      style={{
-                        position: 'absolute', top: '10px', right: '10px', zIndex: 9999, 
-                        backgroundColor: 'var(--bg-panel)', color: 'var(--text-main)', border: '2px solid var(--accent)',
-                        padding: '6px 10px', borderRadius: '8px', fontSize: '12px', fontWeight: 'bold', cursor: 'pointer',
-                        boxShadow: '0 4px 10px rgba(0,0,0,0.5)', outline: 'none'
-                      }}
-                    >
-                      <option value="AQI">Show: NAQI</option>
-                      <option value="PM2.5">Show: PM2.5</option>
-                      <option value="PM10">Show: PM10</option>
-                      <option value="NO2">Show: NO2</option>
-                      <option value="CO">Show: CO</option>
-                      <option value="SO2">Show: SO2</option>
-                      <option value="OZONE">Show: O3</option>
-                    </select>
-
-                    <MapContainer center={[selectedMapData?.lat || 20.5, selectedMapData?.lon || 78.9]} zoom={16} style={{ height: '100%', width: '100%' }} zoomControl={false}>
-                      <TileLayer url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}" attribution="&copy; Esri" />
-                      <TileLayer url="https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}" />
-                      <MapUpdater center={[selectedMapData?.lat || 20.5, selectedMapData?.lon || 78.9]} bounds={mapBounds} />
-                      
-                      <AutoPopupMarker position={[selectedMapData?.lat || 20.5, selectedMapData?.lon || 78.9]}><strong>{stationName}</strong></AutoPopupMarker>
-                      
-                      {selectedUid >= 90000 && customTrailPoints.map((pt, idx) => {
-                        const ptStatus = getNaqiStatus(pt.aqi);
-                        return (
-                          <CircleMarker key={idx} center={[pt.lat, pt.lon]} radius={5} pathOptions={{ color: '#fff', fillColor: ptStatus.bg, fillOpacity: 1, weight: 1.5 }}>
-                            <Popup>
-                              <div>
-                                <strong>Recorded: {pt.time}</strong><br/>
-                                <div style={{ borderBottom: '1px solid #ccc', margin: '5px 0' }}></div>
-                                AQI: <b>{pt.aqi}</b> ({ptStatus.label})<br/>
-                                {pt.pm25 > 0 && <span>PM2.5: {pt.pm25}<br/></span>}
-                                {pt.pm10 > 0 && <span>PM10: {pt.pm10}<br/></span>}
-                                {pt.no2 > 0 && <span>NO2: {pt.no2}<br/></span>}
-                                {pt.co > 0 && <span>CO: {pt.co}<br/></span>}
-                                {pt.so2 > 0 && <span>SO2: {pt.so2}<br/></span>}
-                                {pt.o3 > 0 && <span>Ozone: {pt.o3}<br/></span>}
-                                {pt.temp > 0 && <span>Temp: {pt.temp}°C<br/></span>}
-                                {pt.hum > 0 && <span>Humidity: {pt.hum}%</span>}
-                              </div>
-                            </Popup>
-                          </CircleMarker>
-                        );
-                      })}
-
-                      {userLocation && <AutoPopupMarker position={[userLocation.lat, userLocation.lon]} icon={userLocationIcon}><strong>You are here!</strong></AutoPopupMarker>}
-                    </MapContainer>
-                  </div>
-                </div>
-
-                <div className="panel">
-                  <h3><span>{specificChartTitle} Trend ({timeRange}h)</span><span style={{color: getNaqiStatus(specificChartValue).bg, fontSize: '14px', float: 'right'}}>{specificChartValue} {isAqiChart ? '' : 'Index'}</span></h3>
-                  <div style={{ height: '180px', width: '100%', marginTop: '15px' }}>
-                    <ResponsiveContainer>
-                      <BarChart data={specificBarHistory} margin={{ top: 5, right: 0, left: -30, bottom: 0 }}>
-                        <CartesianGrid strokeDasharray="3 3" stroke={gridColor} vertical={false} />
-                        <XAxis dataKey="time" stroke={axisColor} tick={{fontSize: 10}} minTickGap={15} />
-                        <YAxis stroke={axisColor} tick={{fontSize: 10}} />
-                        <Tooltip cursor={{fill: 'var(--bg-panel)'}} contentStyle={{ backgroundColor: tooltipBg, borderColor: tooltipBorder, color: tooltipText, fontSize: '12px' }} />
-                        <Bar dataKey="value" radius={[2, 2, 0, 0]}>
-                          {specificBarHistory.map((entry, index) => (<Cell key={`cell-${index}`} fill={getNaqiStatus(entry.value).bg} />))}
-                        </Bar>
-                      </BarChart>
-                    </ResponsiveContainer>
-                  </div>
-                </div>
-
-                <div className="panel">
-                  <h3>Active NAAQS Violations</h3>
-                  <p style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '-10px', marginBottom: '15px' }}>Parameters exceeding Satisfactory limits.</p>
-                  {activeAlerts.length === 0 ? (
-                    <div style={{ padding: '15px', borderRadius: '8px', backgroundColor: isLightMode ? '#d1fae5' : '#064e3b', border: '1px solid #047857', color: isLightMode ? '#065f46' : '#34d399', textAlign: 'center' }}><span style={{ fontSize: '20px', display: 'block', marginBottom: '5px' }}>✅</span>All parameters safe.</div>
-                  ) : (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                      {activeAlerts.map(alert => (
-                        <div key={alert.name} style={{ padding: '12px 15px', borderRadius: '8px', backgroundColor: 'var(--bg-main)', borderLeft: `4px solid ${alert.severityColor}`, border: `1px solid ${alert.severityColor}40`, display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                            <div><span style={{ fontWeight: 'bold', fontSize: '15px' }}>{alert.name} </span><span style={{ color: 'var(--text-muted)', fontSize: '13px' }}>is elevated</span></div>
-                            <div style={{ fontSize: '18px', fontWeight: 'bold', color: alert.severityColor }}>{alert.value} {alert.unit}</div>
-                          </div>
-                          <div style={{ fontSize: '12px', color: 'var(--text-muted)', display: 'flex', justifyContent: 'space-between' }}><span>Status: <strong style={{color: alert.severityColor}}>{alert.severityLabel}</strong></span></div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
-          )}
-
-          {activeViewTab === 'maps' && (
-            <div className="full-map-container" style={{ position: 'relative' }}>
-              
-              <select 
-                value={mapParameter}
-                onChange={(e) => setMapParameter(e.target.value)}
-                style={{
-                  position: 'absolute',
-                  top: '20px',
-                  right: '20px',
-                  zIndex: 9999, 
-                  backgroundColor: 'var(--bg-panel)',
-                  color: 'var(--text-main)',
-                  border: '2px solid var(--accent)',
-                  padding: '10px 15px',
-                  borderRadius: '8px',
-                  fontSize: '14px',
-                  fontWeight: 'bold',
-                  cursor: 'pointer',
-                  boxShadow: '0 4px 15px rgba(0,0,0,0.5)',
-                  outline: 'none'
-                }}
-              >
-                <option value="AQI">Show Parameter: Indian NAQI</option>
-                <option value="PM2.5">Show Parameter: PM2.5</option>
-                <option value="PM10">Show Parameter: PM10</option>
-                <option value="NO2">Show Parameter: NO2</option>
-                <option value="CO">Show Parameter: Carbon Monoxide (CO)</option>
-                <option value="SO2">Show Parameter: Sulphur Dioxide (SO2)</option>
-                <option value="OZONE">Show Parameter: Ozone (O3)</option>
-              </select>
-
-              <MapContainer center={[22.5937, 78.9629]} zoom={5} style={{ height: '100%', width: '100%', minHeight: '450px', position: 'absolute', top: 0, left: 0 }}>
-                <TileLayer url={isLightMode ? "https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png" : "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"} attribution="&copy; OpenStreetMap contributors" />
-                
-                {mapStations.map(site => {
-                  if (!site.lat || !site.lon || (site.lat === 20.59 && site.lon === 78.96)) return null;
-
-                  let displayValue = site.current_aqi || 0;
-                  
-                  if (mapParameter !== 'AQI') {
-                    if (site.pollutants && site.pollutants[mapParameter] !== undefined) {
-                      displayValue = site.pollutants[mapParameter] === "NA" ? 0 : parseInt(site.pollutants[mapParameter]);
-                    } else {
-                      displayValue = Math.max(0, Math.round(site.current_aqi * (mapParameter === 'PM2.5' ? 0.65 : 0.85)));
-                    }
-                  }
-
-                  const siteStatus = getNaqiStatus(displayValue);
-                  const numberedIcon = createNumberedIcon(displayValue, siteStatus.bg, siteStatus.text);
-
-                  return (
-                    <Marker key={site.uid} position={[site.lat, site.lon]} icon={numberedIcon} eventHandlers={{ click: () => { setSelectedUid(site.uid); setActiveViewTab('overview'); } }}>
-                      <Popup>
-                        <div>
-                          <strong>{site.site_id}</strong><br/>
-                          Current {mapParameter}: <b>{displayValue}</b> ({siteStatus.label})
-                        </div>
-                      </Popup>
-                    </Marker>
-                  );
-                })}
-
-                {selectedUid >= 90000 && customTrailPoints.map((pt, idx) => {
-                  const ptStatus = getNaqiStatus(pt.aqi);
-                  return (
-                    <CircleMarker key={idx} center={[pt.lat, pt.lon]} radius={5} pathOptions={{ color: '#fff', fillColor: ptStatus.bg, fillOpacity: 1, weight: 1.5 }}>
-                      <Popup>
-                        <div>
-                          <strong>Recorded: {pt.time}</strong><br/>
-                          <div style={{ borderBottom: '1px solid #ccc', margin: '5px 0' }}></div>
-                          AQI: <b>{pt.aqi}</b> ({ptStatus.label})<br/>
-                          {pt.pm25 > 0 && <span>PM2.5: {pt.pm25}<br/></span>}
-                          {pt.pm10 > 0 && <span>PM10: {pt.pm10}<br/></span>}
-                          {pt.no2 > 0 && <span>NO2: {pt.no2}<br/></span>}
-                          {pt.co > 0 && <span>CO: {pt.co}<br/></span>}
-                          {pt.so2 > 0 && <span>SO2: {pt.so2}<br/></span>}
-                          {pt.o3 > 0 && <span>Ozone: {pt.o3}<br/></span>}
-                          {pt.temp > 0 && <span>Temp: {pt.temp}°C<br/></span>}
-                          {pt.hum > 0 && <span>Humidity: {pt.hum}%</span>}
-                        </div>
-                      </Popup>
-                    </CircleMarker>
-                  );
-                })}
-
-                {userLocation && <Marker position={[userLocation.lat, userLocation.lon]} icon={userLocationIcon}><Popup><strong>You are here!</strong></Popup></Marker>}
-              </MapContainer>
-            </div>
-          )}
-
-          {activeViewTab === 'information' && <InformationView />}
-        </div>
-        <VayuWatchChat stationUid={selectedUid} stationName={stationName} isLightMode={isLightMode} />
-        <Analytics />
-      </div>
+      {/* AI CHATBOT FLOAT */}
+      <VayuWatchChat 
+        stationUid={selectedUid} 
+        stationName={mapStations.find(s => s.uid === selectedUid)?.site_id} 
+        isLightMode={isLightMode} 
+      />
     </div>
   );
 }
