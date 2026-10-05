@@ -223,12 +223,12 @@ def get_all_stations():
             result.append({
                 "uid": uid_str,
                 "site_id": uid_str,
-                "station_name": f"Station {uid_str}",  # You can map this to real names if you have a lookup table
+                # Replace with a lookup or actual station name column if available
+                "station_name": f"Station {uid_str}", 
                 "current_aqi": 100,
                 "lat": 20.5937,
                 "lon": 78.9629,
                 "last_updated": s.last_updated.isoformat() if s.last_updated else None,
-                # Add pollutant placeholders so details/search views render correctly
                 "pollutants": {
                     "pm25": {"value": 45.2},
                     "pm10": {"value": 85.0},
