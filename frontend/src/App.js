@@ -1042,7 +1042,7 @@ import './App.css';
 import logo from './logo.png';
 
 // Centralized API Base URL (pulls from env variable if available, otherwise defaults to Render URL)
-const API_BASE_URL = process.env.REACT_APP_API_BASE_URL || 'https://vayuwatch-onrender.com';
+const API_BASE_URL = process.env.REACT_APP_API_BASE_URL || 'https://vayuwatch.onrender.com';
 
 // Fix Leaflet icons
 delete L.Icon.Default.prototype._getIconUrl;
