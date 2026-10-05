@@ -6,36 +6,6 @@ from datetime import datetime, timezone
 from flask import Flask, request, jsonify
 from flask_cors import CORS
 from flask_sqlalchemy import SQLAlchemy
-from apscheduler.schedulers.background import BackgroundScheduler
-import requests
-
-# Import the new Google GenAI SDK
-from google import genai
-
-# ==========================================
-# 1. SETUP & CONFIGURATION
-# ==========================================
-logging.basicConfig(level=logging.INFO)
-logger = logging.getLogger(__name__)
-
-app = Flask(__name__)
-CORS(app)
-
-# ----------------- CREDENTIALS -----------------
-GOV_API_KEY = "579b464db66ec23bdd0000010839a8c6a2184ff56fd0aeb1fbaec146"
-RESOURCE_ID = "3b01bcb8-0b14-4abf-b6f2-c1bfd384ba69"
-
-DATABASE_URL = os.environ.get(
-    'DATABASE_URL', 
-    'postgresql://postgres.nduransphdvdquudtouz:VayuWatch081'
-import os
-import hashlib
-import logging
-from datetime import datetime, timezone
-
-from flask import Flask, request, jsonify
-from flask_cors import CORS
-from flask_sqlalchemy import SQLAlchemy
 from sqlalchemy import func
 from apscheduler.schedulers.background import BackgroundScheduler
 import requests
@@ -77,7 +47,10 @@ app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
 db = SQLAlchemy(app)
 
 # Init New Google GenAI Client
-gemini_client = genai.Client(api_key=GEMINI_API_KEY)
+if GEMINI_API_KEY:
+    gemini_client = genai.Client(api_key=GEMINI_API_KEY)
+else:
+    gemini_client = None
 
 
 # ==========================================
@@ -99,6 +72,7 @@ class AirQualityLog(db.Model):
 
 with app.app_context():
     db.create_all()
+
 
 # ==========================================
 # 3. BACKGROUND TASK (CPCB DATA FETCH)
@@ -274,6 +248,9 @@ def get_station_latest(uid):
 
 @app.route('/api/chat', methods=['POST'])
 def chat():
+    if not gemini_client:
+        return jsonify({"error": "Gemini API key is missing or invalid."}), 500
+
     data = request.json
     user_message = data.get('message', '')
 
