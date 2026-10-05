@@ -209,6 +209,7 @@ def calculate_custom_aqi():
 
 @app.route('/api/all-stations', methods=['GET'])
 def get_all_stations():
+    # Query distinct station_uids from the table
     stations = db.session.query(
         AirQualityLog.station_uid,
         func.max(AirQualityLog.timestamp).label('last_updated')
@@ -220,8 +221,8 @@ def get_all_stations():
     for s in stations:
         if s.station_uid:
             result.append({
-                "uid": s.station_uid,
-                "station_name": s.station_uid,
+                "uid": str(s.station_uid),
+                "station_name": f"Station {s.station_uid}",
                 "last_updated": s.last_updated.isoformat() if s.last_updated else None
             })
     return jsonify(result)
