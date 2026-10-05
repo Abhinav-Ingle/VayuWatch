@@ -541,7 +541,7 @@ from flask_sqlalchemy import SQLAlchemy
 from sqlalchemy import func
 from apscheduler.schedulers.background import BackgroundScheduler
 import requests
-import google.generativeai as genai
+from google import genai
 
 app = Flask(__name__)
 CORS(app)
