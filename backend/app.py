@@ -243,34 +243,68 @@ def get_all_stations():
             "sites": result
         }
     })
-@app.route('/api/station/<path:uid>', methods=['GET'])
+# 1. Base Station Endpoint (Enforce <int:uid>)
+@app.route('/api/station/<int:uid>', methods=['GET'])
 def get_station_latest(uid):
     latest_record = AirQualityLog.query.filter_by(station_uid=uid).order_by(AirQualityLog.timestamp.desc()).first()
-    
     if not latest_record:
-        return jsonify({"error": "No AQI data found for this station"}), 404
+        return jsonify({"status": "error", "message": "Station not found"}), 404
         
-    pollutants = []
-    if latest_record.pm25 is not None:
-        pollutants.append({"pollutant_id": "PM2.5", "avg_val": latest_record.pm25, "aqi_val": calculate_sub_index("PM2.5", latest_record.pm25)})
-    if latest_record.pm10 is not None:
-        pollutants.append({"pollutant_id": "PM10", "avg_val": latest_record.pm10, "aqi_val": calculate_sub_index("PM10", latest_record.pm10)})
-    if latest_record.no2 is not None:
-        pollutants.append({"pollutant_id": "NO2", "avg_val": latest_record.no2, "aqi_val": calculate_sub_index("NO2", latest_record.no2)})
-    if latest_record.co is not None:
-        pollutants.append({"pollutant_id": "CO", "avg_val": latest_record.co, "aqi_val": calculate_sub_index("CO", latest_record.co)})
-    if latest_record.so2 is not None:
-        pollutants.append({"pollutant_id": "SO2", "avg_val": latest_record.so2, "aqi_val": calculate_sub_index("SO2", latest_record.so2)})
-    if latest_record.o3 is not None:
-        pollutants.append({"pollutant_id": "O3", "avg_val": latest_record.o3, "aqi_val": calculate_sub_index("O3", latest_record.o3)})
-
     return jsonify({
-        "uid": latest_record.station_uid,
-        "station_name": latest_record.station_uid,
-        "last_updated": latest_record.timestamp.isoformat() if latest_record.timestamp else None,
-        "pollutants": pollutants
+        "status": "success",
+        "data": {
+            "station_uid": latest_record.station_uid,
+            "timestamp": latest_record.timestamp.isoformat() if latest_record.timestamp else None,
+            "pm25": latest_record.pm25,
+            "pm10": latest_record.pm10,
+            "no2": latest_record.no2,
+            "co": latest_record.co,
+            "so2": latest_record.so2,
+            "o3": latest_record.o3
+        }
+    })
+# 2. History Endpoint
+@app.route('/api/station/<int:uid>/history', methods=['GET'])
+def get_station_history(uid):
+    # Fetch historical logs for the requested station
+    logs = AirQualityLog.query.filter_by(station_uid=uid).order_by(AirQualityLog.timestamp.asc()).all()
+    
+    history_data = [
+        {
+            "timestamp": log.timestamp.isoformat() if log.timestamp else None,
+            "pm25": log.pm25,
+            "pm10": log.pm10,
+            "no2": log.no2,
+            "co": log.co,
+            "so2": log.so2,
+            "o3": log.o3
+        }
+        for log in logs
+    ]
+    
+    return jsonify({
+        "status": "success",
+        "data": history_data
     })
 
+
+# 3. Available Dates Endpoint
+@app.route('/api/station/<int:uid>/available-dates', methods=['GET'])
+def get_station_available_dates(uid):
+    # Fetch distinct dates with recorded data
+    records = db.session.query(
+        func.date(AirQualityLog.timestamp)
+    ).filter(
+        AirQualityLog.station_uid == uid
+    ).distinct().all()
+    
+    dates = [str(r[0]) for r in records if r[0] is not None]
+    
+    return jsonify({
+        "status": "success",
+        "data": dates
+    })
+    
 @app.route('/api/chat', methods=['POST'])
 def chat():
     if not gemini_client:
