@@ -1031,17 +1031,17 @@
 import React, { useState, useEffect, useRef } from 'react';
 import axios from 'axios';
 import Select, { components } from 'react-select';
-import { LineChart, Line, BarChart, Bar, Cell, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from 'recharts';
+import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { MapContainer, TileLayer, Marker, Popup, useMap, CircleMarker } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
-import { Analytics } from "@vercel/analytics/react"
+import { Analytics } from "@vercel/analytics/react";
 import L from 'leaflet';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import './App.css';
 import logo from './logo.png';
 
-// Fix Leaflet icons (Using ES6 imports instead of CommonJS require to prevent bundler crashes)
+// Fix Leaflet icons
 import markerIcon2x from 'leaflet/dist/images/marker-icon-2x.png';
 import markerIcon from 'leaflet/dist/images/marker-icon.png';
 import markerShadow from 'leaflet/dist/images/marker-shadow.png';
@@ -1353,9 +1353,6 @@ function App() {
   // Modal & Export States
   const [showExportModal, setShowExportModal] = useState(false);
   const [exportFormat, setExportFormat] = useState('csv'); 
-  const [availableDates, setAvailableDates] = useState([]);
-  const [pickingDate, setPickingDate] = useState(null); 
-  const [calendarMonth, setCalendarMonth] = useState(new Date());
   const [rangeStart, setRangeStart] = useState(null);
   const [rangeEnd, setRangeEnd] = useState(null);
   const [isDownloading, setIsDownloading] = useState(false);
@@ -1402,11 +1399,6 @@ function App() {
         .catch(() => {
           if (isInitialLoad) { setLoadingDetails(false); setHistoryData([]); }
         });
-
-      axios.get(`https://vayuwatch.onrender.com/api/station/${selectedUid}/available-dates`)
-        .then(res => {
-          if (res.data.status === "success") setAvailableDates(res.data.available_dates);
-        }).catch(() => {});
     };
 
     fetchStationData(true);
@@ -1745,6 +1737,7 @@ function App() {
         stationName={mapStations.find(s => s.uid === selectedUid)?.site_id} 
         isLightMode={isLightMode} 
       />
+      <Analytics />
     </div>
   );
 }
