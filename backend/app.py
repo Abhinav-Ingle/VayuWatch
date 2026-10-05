@@ -565,9 +565,11 @@ DATABASE_URL = os.environ.get(
 )
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
 
-# Fix Render Postgres URL scheme if needed (SQLAlchemy requires postgresql://)
+# Force SQLAlchemy to use psycopg2 driver
 if DATABASE_URL.startswith("postgres://"):
-    DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql://", 1)
+    DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql+psycopg2://", 1)
+elif DATABASE_URL.startswith("postgresql://") and not DATABASE_URL.startswith("postgresql+"):
+    DATABASE_URL = DATABASE_URL.replace("postgresql://", "postgresql+psycopg2://", 1)
 
 app.config['SQLALCHEMY_DATABASE_URI'] = DATABASE_URL
 app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
