@@ -602,7 +602,8 @@ class AQIRecord(db.Model):
     max_val = db.Column(db.Float)
     avg_val = db.Column(db.Float)
     aqi_val = db.Column(db.Float)
-
+with app.app_context():
+    db.create_all()
 
 # ==========================================
 # 3. BACKGROUND TASK (CPCB DATA FETCH)
