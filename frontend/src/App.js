@@ -1028,9 +1028,6 @@
 
 
 
-
-
-
 import React, { useState, useEffect, useRef } from 'react';
 import axios from 'axios';
 import Select, { components } from 'react-select';
@@ -1044,16 +1041,15 @@ import autoTable from 'jspdf-autotable';
 import './App.css';
 import logo from './logo.png';
 
-// Fix Leaflet default marker icons for Webpack 4 & 5
-const markerIcon2x = require('leaflet/dist/images/marker-icon-2x.png');
-const markerIcon = require('leaflet/dist/images/marker-icon.png');
-const markerShadow = require('leaflet/dist/images/marker-shadow.png');
+// Centralized API Base URL (pulls from env variable if available, otherwise defaults to Render URL)
+const API_BASE_URL = process.env.REACT_APP_API_BASE_URL || 'https://vayuwatch-onrender.com';
 
+// Fix Leaflet icons
 delete L.Icon.Default.prototype._getIconUrl;
 L.Icon.Default.mergeOptions({
-  iconRetinaUrl: markerIcon2x.default || markerIcon2x,
-  iconUrl: markerIcon.default || markerIcon,
-  shadowUrl: markerShadow.default || markerShadow,
+  iconRetinaUrl: require('leaflet/dist/images/marker-icon-2x.png'),
+  iconUrl: require('leaflet/dist/images/marker-icon.png'),
+  shadowUrl: require('leaflet/dist/images/marker-shadow.png'),
 });
 
 const DropdownIndicator = (props) => (
@@ -1107,7 +1103,6 @@ const AutoPopupMarker = ({ position, icon, children }) => {
     }, 100);
     return () => clearTimeout(timer);
   }, [position]);
-
   return icon ? (
     <Marker position={position} icon={icon} ref={markerRef}>
       <Popup autoClose={false} closeOnClick={false}>{children}</Popup>
@@ -1143,13 +1138,13 @@ const VayuWatchChat = ({ stationUid, stationName, isLightMode }) => {
     setInput("");
     setLoading(true);
     try {
-      const response = await fetch("https://vayuwatch.onrender.com/api/chat", {
+      const response = await fetch(`${API_BASE_URL}/api/chat`, {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ message: userMessage, uid: stationUid, stationName: stationName })
       });
       const data = await response.json();
       if (data.status === "success") { setMessages(prev => [...prev, { text: data.reply, sender: "ai" }]); } 
-      else { setMessages(prev => [...prev, { text: data.message || "An error occurred.", sender: "ai" }]); }
+      else { setMessages(prev => [...prev, { text: data.message, sender: "ai" }]); }
     } catch (error) {
       setMessages(prev => [...prev, { text: "Network error. Server might be sleeping.", sender: "ai" }]);
     }
@@ -1275,24 +1270,10 @@ const LiveClock = ({ serverUpdateTime }) => {
   const formatApiTime = (apiString) => {
     if (!apiString || apiString === "Fetching..." || apiString.includes("Test")) return apiString;
     try {
-      let dateObj;
-      if (apiString.includes('-') && apiString.includes(' ')) {
-        const [datePart, timePart] = apiString.split(' ');
-        const dateTokens = datePart.split('-');
-        const timeTokens = timePart.split(':');
-        
-        if (dateTokens[0].length === 4) {
-          // YYYY-MM-DD
-          dateObj = new Date(dateTokens[0], dateTokens[1] - 1, dateTokens[2], timeTokens[0] || 0, timeTokens[1] || 0);
-        } else {
-          // DD-MM-YYYY
-          dateObj = new Date(dateTokens[2], dateTokens[1] - 1, dateTokens[0], timeTokens[0] || 0, timeTokens[1] || 0);
-        }
-      } else {
-        dateObj = new Date(apiString);
-      }
-
-      if (isNaN(dateObj.getTime())) return apiString;
+      const [datePart, timePart] = apiString.split(' ');
+      const [day, month, year] = datePart.split('-');
+      const [hour, min] = timePart.split(':');
+      const dateObj = new Date(year, month - 1, day, hour, min);
       return dateObj.toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true });
     } catch (e) { return apiString; }
   };
@@ -1316,8 +1297,7 @@ const LiveClock = ({ serverUpdateTime }) => {
 };
 
 const HalfGauge = ({ value, max, color }) => {
-  const numericVal = typeof value === 'number' ? value : parseFloat(value) || 0;
-  const safeValue = Math.max(0, Math.min(numericVal, max));
+  const safeValue = isNaN(value) ? 0 : Math.min(value, max);
   const strokeDashoffset = (Math.PI * 30) - (safeValue / max) * (Math.PI * 30);
   return (
     <div className="gauge-container">
@@ -1330,8 +1310,7 @@ const HalfGauge = ({ value, max, color }) => {
 };
 
 const Sparkline = ({ currentValue, color }) => {
-  const val = typeof currentValue === 'number' ? currentValue : parseFloat(currentValue) || 0;
-  const mockData = [ { val: val * 0.8 }, { val: val * 0.85 }, { val: val * 0.95 }, { val: val * 0.9 }, { val: val } ];
+  const mockData = [ { val: currentValue * 0.8 }, { val: currentValue * 0.85 }, { val: currentValue * 0.95 }, { val: currentValue * 0.9 }, { val: currentValue } ];
   return (
     <div style={{ height: '40px', width: '100%', marginTop: '15px' }}>
       <ResponsiveContainer><LineChart data={mockData}><Line type="monotone" dataKey="val" stroke={color} strokeWidth={2} dot={false} isAnimationActive={false} /></LineChart></ResponsiveContainer>
@@ -1343,23 +1322,9 @@ const MapUpdater = ({ center, bounds }) => {
   const map = useMap();
   useEffect(() => {
     if (bounds) map.fitBounds(bounds, { padding: [50, 50], maxZoom: 16 });
-    else if (center && !isNaN(center[0]) && !isNaN(center[1])) map.setView(center, 16);
+    else if (center) map.setView(center, 16);
   }, [center, bounds, map]);
   return null;
-};
-
-// Helper for NAQI thresholds
-const getNaqiStatus = (value) => {
-  const numericVal = typeof value === 'number' ? value : parseFloat(value);
-  if (value === null || value === undefined || isNaN(numericVal)) {
-    return { label: 'N/A', bg: '#64748b', text: '#fff', advice: 'Data unavailable' };
-  }
-  if (numericVal <= 50) return { label: 'Good', bg: '#00b050', text: '#fff', advice: 'Minimal impact' }; 
-  if (numericVal <= 100) return { label: 'Satisfactory', bg: '#92d050', text: '#121826', advice: 'Minor breathing discomfort' }; 
-  if (numericVal <= 200) return { label: 'Moderate', bg: '#facc15', text: '#121826', advice: 'Breathing discomfort to sensitive people' }; 
-  if (numericVal <= 300) return { label: 'Poor', bg: '#fb923c', text: '#121826', advice: 'Breathing discomfort on prolonged exposure' }; 
-  if (numericVal <= 400) return { label: 'Very Poor', bg: '#ef4444', text: '#fff', advice: 'Respiratory illness on prolonged exposure' }; 
-  return { label: 'Severe', bg: '#9f1239', text: '#fff', advice: 'Affects healthy people seriously' }; 
 };
 
 // --- MAIN APP ---
@@ -1394,6 +1359,9 @@ function App() {
   const [rangeEnd, setRangeEnd] = useState(null);
   const [isDownloading, setIsDownloading] = useState(false);
 
+  const selectedMapData = mapStations.find(site => site.uid === selectedUid) || mapStations[0];
+  const stationName = stationDetails?.site_id || selectedMapData?.site_id;
+
   useEffect(() => {
     if (isLightMode) document.body.classList.add('light-mode');
     else document.body.classList.remove('light-mode');
@@ -1401,7 +1369,7 @@ function App() {
 
   useEffect(() => {
     setErrorMessage(null);
-    axios.get(`https://vayuwatch.onrender.com/api/all-stations?t=${new Date().getTime()}`)
+    axios.get(`${API_BASE_URL}/api/all-stations?t=${new Date().getTime()}`)
       .then(response => {
         if(response.data.status === "success" && response.data.data.sites.length > 0) {
             setMapStations(response.data.data.sites);
@@ -1422,8 +1390,8 @@ function App() {
     const fetchStationData = (isInitialLoad = false) => {
       if (isInitialLoad) setLoadingDetails(true);
       
-      const fetchLive = axios.get(`https://vayuwatch.onrender.com/api/station/${selectedUid}`);
-      const fetchHistory = axios.get(`https://vayuwatch.onrender.com/api/station/${selectedUid}/history`);
+      const fetchLive = axios.get(`${API_BASE_URL}/api/station/${selectedUid}`);
+      const fetchHistory = axios.get(`${API_BASE_URL}/api/station/${selectedUid}/history`);
 
       Promise.all([fetchLive, fetchHistory])
         .then(([liveRes, historyRes]) => {
@@ -1437,7 +1405,7 @@ function App() {
           if (isInitialLoad) { setLoadingDetails(false); setHistoryData([]); }
         });
 
-      axios.get(`https://vayuwatch.onrender.com/api/station/${selectedUid}/available-dates`)
+      axios.get(`${API_BASE_URL}/api/station/${selectedUid}/available-dates`)
         .then(res => {
           if (res.data.status === "success") setAvailableDates(res.data.available_dates);
         }).catch(() => {});
@@ -1449,13 +1417,6 @@ function App() {
 
   }, [selectedUid]);
 
-  const selectedMapData = mapStations.find(site => site.uid === selectedUid) || mapStations[0] || {};
-  const pollutants = stationDetails?.pollutants || {};
-  const aqi = stationDetails?.current_aqi || selectedMapData.current_aqi || 0;
-  const stationName = stationDetails?.site_id || selectedMapData.site_id || "Station";
-  const stationTimestamp = stationDetails?.last_update || "Fetching..."; 
-  const colors = ['#a855f7', '#3b82f6', '#14b8a6', '#f43f5e', '#f59e0b', '#ec4899', '#84cc16'];
-
   const handleExecuteDownload = async () => {
     if (!rangeStart || !rangeEnd) {
       alert("Please select both a start and end date.");
@@ -1465,7 +1426,7 @@ function App() {
     setIsDownloading(true);
     
     try {
-      const res = await axios.get(`https://vayuwatch.onrender.com/api/station/${selectedUid}/history?start=${rangeStart}&end=${rangeEnd}`);
+      const res = await axios.get(`${API_BASE_URL}/api/station/${selectedUid}/history?start=${rangeStart}&end=${rangeEnd}`);
       const exportData = res.data.data;
 
       if (!exportData || exportData.length === 0) {
@@ -1474,32 +1435,18 @@ function App() {
         return;
       }
 
-      const safeStationName = (stationName || "Station").replace(/\s+/g, '_');
-
       if (exportFormat === 'csv') {
         const headers = ["Date & Time", "AQI", "PM2.5", "PM10", "NO2", "CO", "SO2", "OZONE", "Temperature", "Humidity"];
         const csvRows = exportData.map(row => {
-          const timeVal = row.timestamp || row.time || '';
-          const escapedTime = `"${String(timeVal).replace(/"/g, '""')}"`;
-          return [
-            escapedTime,
-            row.AQI ?? '',
-            row['PM2.5'] ?? '',
-            row.PM10 ?? '',
-            row.NO2 ?? '',
-            row.CO ?? '',
-            row.SO2 ?? '',
-            row.OZONE ?? '',
-            row.TEMPERATURE ?? '',
-            row.HUMIDITY ?? ''
-          ].join(',');
+          const timeVal = row.timestamp || row.time;
+          return [timeVal, row.AQI, row['PM2.5'], row.PM10, row.NO2, row.CO, row.SO2, row.OZONE, row.TEMPERATURE || 'NA', row.HUMIDITY || 'NA'].join(',');
         });
         const csvContent = [headers.join(','), ...csvRows].join('\n');
         const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
         const url = URL.createObjectURL(blob);
         const link = document.createElement('a');
         link.href = url;
-        link.setAttribute('download', `VayuWatch_${safeStationName}_${rangeStart}_to_${rangeEnd}.csv`);
+        link.setAttribute('download', `VayuWatch_${stationName?.replace(/\s+/g, '_')}_${rangeStart}_to_${rangeEnd}.csv`);
         document.body.appendChild(link);
         link.click();
         document.body.removeChild(link);
@@ -1515,19 +1462,11 @@ function App() {
 
         const tableColumn = ["Date & Time", "AQI", "PM2.5", "PM10", "NO2", "CO", "SO2", "O3", "Temp", "Hum"];
         const tableRows = exportData.map(row => {
-          const timeVal = row.timestamp || row.time || '-';
+          const timeVal = row.timestamp || row.time;
           return [
-            timeVal,
-            row.AQI ?? "-",
-            row['PM2.5'] ?? "-",
-            row.PM10 ?? "-",
-            row.NO2 ?? "-",
-            row.CO ?? "-",
-            row.SO2 ?? "-",
-            row.OZONE ?? "-", 
-            row.TEMPERATURE !== undefined && row.TEMPERATURE !== null ? `${row.TEMPERATURE}°C` : "-",
-            row.HUMIDITY !== undefined && row.HUMIDITY !== null ? `${row.HUMIDITY}%` : "-"
-          ];
+            timeVal, row.AQI || "-", row['PM2.5'] || "-", row.PM10 || "-", row.NO2 || "-", row.CO || "-", row.SO2 || "-", row.OZONE || "-", 
+            row.TEMPERATURE ? `${row.TEMPERATURE}°C` : "-", row.HUMIDITY ? `${row.HUMIDITY}%` : "-"
+          ]
         });
 
         autoTable(doc, {
@@ -1536,7 +1475,7 @@ function App() {
           headStyles: { fillColor: [59, 130, 246], textColor: 255 }
         });
         
-        doc.save(`VayuWatch_${safeStationName}_${rangeStart}_to_${rangeEnd}.pdf`);
+        doc.save(`VayuWatch_${stationName?.replace(/\s+/g, '_')}_${rangeStart}_to_${rangeEnd}.pdf`);
       }
 
       setShowExportModal(false);
@@ -1644,10 +1583,24 @@ function App() {
   
   if (mapStations.length === 0) return <div style={{ padding: '50px', color: 'white' }}>Waiting for data...</div>;
 
+  const pollutants = stationDetails?.pollutants || {};
+  const aqi = stationDetails?.current_aqi || selectedMapData?.current_aqi;
+  const stationTimestamp = stationDetails?.last_update || "Fetching..."; 
+  const colors = ['#a855f7', '#3b82f6', '#14b8a6', '#f43f5e', '#f59e0b', '#ec4899', '#84cc16'];
+
   const activePollutantEntries = Object.entries(pollutants).filter(
     ([_, val]) => val !== null && val !== undefined && val !== "NA" && val !== 0
   );
   const activePollutantKeys = activePollutantEntries.map(([k]) => k);
+
+  const getNaqiStatus = (value) => {
+    if (value <= 50) return { label: 'Good', bg: '#00b050', text: '#fff', advice: 'Minimal impact' }; 
+    if (value <= 100) return { label: 'Satisfactory', bg: '#92d050', text: '#121826', advice: 'Minor breathing discomfort' }; 
+    if (value <= 200) return { label: 'Moderate', bg: '#facc15', text: '#121826', advice: 'Breathing discomfort to sensitive people' }; 
+    if (value <= 300) return { label: 'Poor', bg: '#fb923c', text: '#121826', advice: 'Breathing discomfort on prolonged exposure' }; 
+    if (value <= 400) return { label: 'Very Poor', bg: '#ef4444', text: '#fff', advice: 'Respiratory illness on prolonged exposure' }; 
+    return { label: 'Severe', bg: '#9f1239', text: '#fff', advice: 'Affects healthy people seriously' }; 
+  };
 
   const status = getNaqiStatus(aqi);
 
@@ -1669,12 +1622,11 @@ function App() {
 
   const activeAlerts = activePollutantEntries
     .map(([name, value]) => {
-      const numericVal = typeof value === 'number' ? value : parseFloat(value) || 0;
-      const standardLimit = 100; const ratio = numericVal / standardLimit; 
+      const standardLimit = 100; const ratio = value / standardLimit; 
       let severityLabel = "Warning"; let severityColor = "#fb923c"; 
       if (ratio > 2.0) { severityLabel = "Critical"; severityColor = "#ef4444"; }
       if (ratio > 3.0) { severityLabel = "Hazardous"; severityColor = "#9f1239"; }
-      return { name, value: numericVal, limit: standardLimit, unit: "Index Score", isViolating: numericVal > standardLimit, severityColor, severityLabel };
+      return { name, value, limit: standardLimit, unit: "Index Score", isViolating: value > standardLimit, severityColor, severityLabel };
     }).filter(p => p && p.isViolating).sort((a, b) => (b.value) - (a.value)); 
 
   const createNumberedIcon = (aqiValue, bgColor, textColor) => {
@@ -1764,9 +1716,9 @@ function App() {
               {pickingDate && (
                 <div className="modal-calendar-popover">
                   <div className="calendar-header">
-                    <button onClick={() => setCalendarMonth(prev => new Date(prev.getFullYear(), prev.getMonth() - 1, 1))}>◀</button>
+                    <button onClick={() => setCalendarMonth(new Date(calendarMonth.setMonth(calendarMonth.getMonth() - 1)))}>◀</button>
                     <span>{calendarMonth.toLocaleString('default', { month: 'long', year: 'numeric' })}</span>
-                    <button onClick={() => setCalendarMonth(prev => new Date(prev.getFullYear(), prev.getMonth() + 1, 1))}>▶</button>
+                    <button onClick={() => setCalendarMonth(new Date(calendarMonth.setMonth(calendarMonth.getMonth() + 1)))}>▶</button>
                   </div>
                   <div className="calendar-days-grid">
                     {['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].map(d => (<div key={d} className="calendar-day-label">{d}</div>))}
@@ -1793,16 +1745,7 @@ function App() {
         </div>
       )}
 
-      <div className="sidebar">
-        <div 
-          style={{ cursor: 'pointer', transition: 'transform 0.2s' }}
-          onMouseOver={(e) => e.currentTarget.style.transform = 'scale(1.05)'}
-          onMouseOut={(e) => e.currentTarget.style.transform = 'scale(1)'}
-        >
-          <img src={logo} alt="VayuWatch Logo" style={{ width: '46px', height: '46px' }} />
-        </div>
-      </div>
-      
+      <div className="sidebar"><div style={{ cursor: 'pointer', transition: 'transform 0.2s', ':hover': { transform: 'scale(1.05)' } }}><img src={logo} alt="VayuWatch Logo" style={{ width: '46px', height: '46px' }} /></div></div>
       <div className="main-content">
         <header className="header">
           <div className="header-left">
@@ -1812,8 +1755,8 @@ function App() {
             </div>
             <div className="search-wrapper">
               <div className="search-container">
-                <Select components={{ DropdownIndicator }} options={mapStations.map(site => ({ value: site.uid, label: site.site_id }))} value={selectedMapData.uid ? { value: selectedMapData.uid, label: selectedMapData.site_id } : null}
-                  onChange={(opt) => { if(opt) { setSelectedUid(opt.value); setMapBounds(null); setActiveChart('AQI'); setActiveViewTab('overview'); } }} styles={getSearchStyles(isLightMode)} placeholder="Search station or city..." isSearchable={true} />
+                <Select components={{ DropdownIndicator }} options={mapStations.map(site => ({ value: site.uid, label: site.site_id }))} value={selectedMapData ? { value: selectedMapData.uid, label: selectedMapData.site_id } : null}
+                  onChange={(opt) => { setSelectedUid(opt.value); setMapBounds(null); setActiveChart('AQI'); setActiveViewTab('overview'); }} styles={getSearchStyles(isLightMode)} placeholder="Search station or city..." isSearchable={true} />
               </div>
               <button className="locate-btn" onClick={handleLocateMe} disabled={isLocating} title="Find nearest station">{isLocating ? "⏳" : "📍"}</button>
             </div>
@@ -1940,14 +1883,14 @@ function App() {
                       <option value="OZONE">Show: O3</option>
                     </select>
 
-                    <MapContainer center={[selectedMapData.lat || 20.5, selectedMapData.lon || 78.9]} zoom={16} style={{ height: '100%', width: '100%' }} zoomControl={false}>
+                    <MapContainer center={[selectedMapData?.lat || 20.5, selectedMapData?.lon || 78.9]} zoom={16} style={{ height: '100%', width: '100%' }} zoomControl={false}>
                       <TileLayer url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}" attribution="&copy; Esri" />
                       <TileLayer url="https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}" />
-                      <MapUpdater center={[selectedMapData.lat || 20.5, selectedMapData.lon || 78.9]} bounds={mapBounds} />
+                      <MapUpdater center={[selectedMapData?.lat || 20.5, selectedMapData?.lon || 78.9]} bounds={mapBounds} />
                       
-                      <AutoPopupMarker position={[selectedMapData.lat || 20.5, selectedMapData.lon || 78.9]}><strong>{stationName}</strong></AutoPopupMarker>
+                      <AutoPopupMarker position={[selectedMapData?.lat || 20.5, selectedMapData?.lon || 78.9]}><strong>{stationName}</strong></AutoPopupMarker>
                       
-                      {Number(selectedUid) >= 90000 && customTrailPoints.map((pt, idx) => {
+                      {selectedUid >= 90000 && customTrailPoints.map((pt, idx) => {
                         const ptStatus = getNaqiStatus(pt.aqi);
                         return (
                           <CircleMarker key={idx} center={[pt.lat, pt.lon]} radius={5} pathOptions={{ color: '#fff', fillColor: ptStatus.bg, fillOpacity: 1, weight: 1.5 }}>
@@ -2053,13 +1996,13 @@ function App() {
                 {mapStations.map(site => {
                   if (!site.lat || !site.lon || (site.lat === 20.59 && site.lon === 78.96)) return null;
 
-                  let displayValue = Number(site.current_aqi) || 0;
+                  let displayValue = site.current_aqi || 0;
                   
                   if (mapParameter !== 'AQI') {
                     if (site.pollutants && site.pollutants[mapParameter] !== undefined) {
-                      displayValue = site.pollutants[mapParameter] === "NA" ? 0 : (parseInt(site.pollutants[mapParameter]) || 0);
+                      displayValue = site.pollutants[mapParameter] === "NA" ? 0 : parseInt(site.pollutants[mapParameter]);
                     } else {
-                      displayValue = Math.max(0, Math.round((Number(site.current_aqi) || 0) * (mapParameter === 'PM2.5' ? 0.65 : 0.85)));
+                      displayValue = Math.max(0, Math.round(site.current_aqi * (mapParameter === 'PM2.5' ? 0.65 : 0.85)));
                     }
                   }
 
@@ -2078,7 +2021,7 @@ function App() {
                   );
                 })}
 
-                {Number(selectedUid) >= 90000 && customTrailPoints.map((pt, idx) => {
+                {selectedUid >= 90000 && customTrailPoints.map((pt, idx) => {
                   const ptStatus = getNaqiStatus(pt.aqi);
                   return (
                     <CircleMarker key={idx} center={[pt.lat, pt.lon]} radius={5} pathOptions={{ color: '#fff', fillColor: ptStatus.bg, fillOpacity: 1, weight: 1.5 }}>
