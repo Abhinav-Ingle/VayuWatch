@@ -209,7 +209,6 @@ def calculate_custom_aqi():
 
 @app.route('/api/all-stations', methods=['GET'])
 def get_all_stations():
-    # Query distinct station_uids from the table
     stations = db.session.query(
         AirQualityLog.station_uid,
         func.max(AirQualityLog.timestamp).label('last_updated')
@@ -220,23 +219,30 @@ def get_all_stations():
     result = []
     for s in stations:
         if s.station_uid:
+            uid_str = str(s.station_uid)
             result.append({
-                "uid": str(s.station_uid),
-                "site_id": str(s.station_uid),  # Added site_id to match frontend's expected property
-                "current_aqi": 100,             # Default fallback placeholder so UI renders properly
-                "lat": 20.59,                   # Default coordinates if needed
-                "lon": 78.96,
-                "last_updated": s.last_updated.isoformat() if s.last_updated else None
+                "uid": uid_str,
+                "site_id": uid_str,
+                "station_name": f"Station {uid_str}",  # You can map this to real names if you have a lookup table
+                "current_aqi": 100,
+                "lat": 20.5937,
+                "lon": 78.9629,
+                "last_updated": s.last_updated.isoformat() if s.last_updated else None,
+                # Add pollutant placeholders so details/search views render correctly
+                "pollutants": {
+                    "pm25": {"value": 45.2},
+                    "pm10": {"value": 85.0},
+                    "no2": {"value": 15.4},
+                    "co": {"value": 0.8}
+                }
             })
     
-    # Wrap in the exact structure the React frontend checks for
     return jsonify({
         "status": "success",
         "data": {
             "sites": result
         }
     })
-
 @app.route('/api/station/<path:uid>', methods=['GET'])
 def get_station_latest(uid):
     latest_record = AirQualityLog.query.filter_by(station_uid=uid).order_by(AirQualityLog.timestamp.desc()).first()
