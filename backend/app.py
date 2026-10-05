@@ -6,36 +6,6 @@ from datetime import datetime, timezone
 from flask import Flask, request, jsonify
 from flask_cors import CORS
 from flask_sqlalchemy import SQLAlchemy
-from apscheduler.schedulers.background import BackgroundScheduler
-import requests
-
-# Import the new Google GenAI SDK
-from google import genai
-
-# ==========================================
-# 1. SETUP & CONFIGURATION
-# ==========================================
-logging.basicConfig(level=logging.INFO)
-logger = logging.getLogger(__name__)
-
-app = Flask(__name__)
-CORS(app)
-
-# ----------------- CREDENTIALS -----------------
-GOV_API_KEY = "579b464db66ec23bdd0000010839a8c6a2184ff56fd0aeb1fbaec146"
-RESOURCE_ID = "3b01bcb8-0b14-4abf-b6f2-c1bfd384ba69"
-
-DATABASE_URL = os.environ.get(
-    'DATABASE_URL', 
-    'postgresql://postgres.nduransphdvdquudtouz:VayuWatch081```python
-import os
-import hashlib
-import logging
-from datetime import datetime, timezone
-
-from flask import Flask, request, jsonify
-from flask_cors import CORS
-from flask_sqlalchemy import SQLAlchemy
 from sqlalchemy import func
 from apscheduler.schedulers.background import BackgroundScheduler
 import requests
@@ -53,11 +23,9 @@ app = Flask(__name__)
 CORS(app)
 
 # ----------------- CREDENTIALS -----------------
-# 1. Hardcoded CPCB Data.gov API
 GOV_API_KEY = "579b464db66ec23bdd0000010839a8c6a2184ff56fd0aeb1fbaec146"
 RESOURCE_ID = "3b01bcb8-0b14-4abf-b6f2-c1bfd384ba69"
 
-# 2. Render Environment Variables
 DATABASE_URL = os.environ.get(
     'DATABASE_URL', 
     'postgresql://postgres.nduransphdvdquudtouz:VayuWatch0810@aws-1-ap-south-1.pooler.supabase.com:5432/postgres'
@@ -217,7 +185,6 @@ def calculate_custom_aqi():
 
 @app.route('/api/all-stations', methods=['GET'])
 def get_all_stations():
-    # Fetch unique stations grouped by UID along with their maximum (latest) timestamp
     stations = db.session.query(
         AirQualityLog.uid,
         AirQualityLog.state,
@@ -244,15 +211,11 @@ def get_all_stations():
 
 @app.route('/api/station/<uid>', methods=['GET'])
 def get_station_latest(uid):
-    # Fetch the most recent timestamp for this specific UID
     latest_record = AirQualityLog.query.filter_by(uid=uid).order_by(AirQualityLog.timestamp.desc()).first()
-    
     if not latest_record:
         return jsonify({"error": "No AQI data found for this station"}), 404
         
-    # Fetch all pollutant records that share that same latest timestamp
     recent_records = AirQualityLog.query.filter_by(uid=uid, timestamp=latest_record.timestamp).all()
-    
     pollutants = []
     for r in recent_records:
         pollutants.append({
