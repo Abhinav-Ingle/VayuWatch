@@ -1265,8 +1265,8 @@
 
 
 
-
 import os
+import re
 import hmac
 import math
 import time
@@ -1560,14 +1560,32 @@ def first_value(rec, *keys):
     return None
 
 
+def _redact(msg):
+    """Never let the data.gov.in API key reach logs or API responses."""
+    msg = str(msg)
+    if GOV_API_KEY:
+        msg = msg.replace(GOV_API_KEY, "***")
+    return re.sub(r"(api-key=)[^&\s'\")]+", r"\1***", msg)
+
+
+CPCB_HEADERS = {
+    "Accept": "application/json",
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                  "(KHTML, like Gecko) Chrome/124.0 Safari/537.36",
+}
+
+
 def request_cpcb(offset, limit):
-    resp = requests.get(
-        f"https://api.data.gov.in/resource/{RESOURCE_ID}",
-        params={"api-key": GOV_API_KEY, "format": "json", "limit": limit, "offset": offset},
-        headers={"Accept": "application/json"}, timeout=45,
-    )
+    try:
+        resp = requests.get(
+            f"https://api.data.gov.in/resource/{RESOURCE_ID}",
+            params={"api-key": GOV_API_KEY, "format": "json", "limit": limit, "offset": offset},
+            headers=CPCB_HEADERS, timeout=45,
+        )
+    except requests.RequestException as e:
+        raise RuntimeError(f"Cannot reach data.gov.in ({type(e).__name__}): {_redact(e)}") from None
     if resp.status_code != 200:
-        raise RuntimeError(f"data.gov.in returned HTTP {resp.status_code}: {resp.text[:200]}")
+        raise RuntimeError(f"data.gov.in returned HTTP {resp.status_code}: {_redact(resp.text[:200])}")
     payload = resp.json()
     if isinstance(payload, dict) and payload.get("error"):
         raise RuntimeError(f"data.gov.in error: {payload.get('error')}")
@@ -1681,8 +1699,8 @@ def fetch_and_save_all_india_data():
         logger.info(f"CPCB: {added} new readings, {skipped} already stored, "
                     f"{len(stations)} stations ({CPCB_STATUS['stations_with_coords']} with coordinates).")
     except Exception as e:
-        logger.error(f"CPCB fetch failed: {e}")
-        CPCB_STATUS.update(ok=False, error=str(e)[:300])
+        logger.error(f"CPCB fetch failed: {_redact(e)}")
+        CPCB_STATUS.update(ok=False, error=_redact(e)[:300])
         try:
             with app.app_context():
                 db.session.rollback()
@@ -1714,7 +1732,8 @@ start_scheduler()
 # ==========================================
 @app.route("/api/health", methods=["GET"])
 def health():
-    return jsonify({"status": "ok", "cpcb_last_run": CPCB_STATUS})
+    brief = {k: CPCB_STATUS.get(k) for k in ("last_run_utc", "ok", "new_readings")}
+    return jsonify({"status": "ok", "cpcb_last_run": brief})  # details: /api/diagnostics?token=...
 
 
 @app.route("/api/refresh", methods=["POST", "GET"])
@@ -1796,63 +1815,105 @@ def diagnostics():
     return jsonify(result)
 
 
-@app.route("/api/sensor/ingest", methods=["POST"])
-def sensor_ingest():
-    """
-    PIPELINE 1 - your own sensors. Call this every few seconds / minutes from the device.
+# Temporary escape hatch: lets a device that cannot send an API key keep saving data.
+# Anyone who knows the URL can then add readings, so switch it off once the device sends the key.
+SENSOR_ALLOW_NO_KEY = os.environ.get("SENSOR_ALLOW_NO_KEY", "0") == "1"
+UID_FIELDS = ("uid", "station_uid", "station_id", "sensor_id", "device_id", "id")
+SENSOR_ALIASES = {"pm25": "pm25", "pm2.5": "pm25", "pm2_5": "pm25", "pm10": "pm10", "no2": "no2",
+                  "co": "co", "so2": "so2", "o3": "o3", "ozone": "o3", "nh3": "nh3",
+                  "temp": "temperature", "temperature": "temperature", "humidity": "humidity",
+                  "latitude": "lat", "longitude": "lon", "lat": "lat", "lon": "lon", "lng": "lon"}
 
-    POST /api/sensor/ingest          header:  X-API-Key: <SENSOR_API_KEY>
-    {"uid": "90001", "pm25": 35.2, "pm10": 80, "no2": 20, "co": 0.8, "so2": 5, "o3": 30,
-     "lat": 18.62, "lon": 73.80, "temperature": 29.5, "humidity": 61}
-    Every call stores one new row (timestamped by the server); the frontend picks it up on its next refresh.
-    """
-    if not SENSOR_API_KEY:
-        return jsonify({"status": "error", "message": "SENSOR_API_KEY is not configured on the server."}), 503
-    if not hmac.compare_digest(request.headers.get("X-API-Key", ""), SENSOR_API_KEY):
-        return jsonify({"status": "error", "message": "Unauthorized"}), 401
 
-    data = request.get_json(silent=True) or {}
-    uid = str(data.get("uid") or data.get("station_uid") or "")
-    if uid not in CUSTOM_STATIONS:
-        return jsonify({"status": "error", "message": f"Unknown sensor uid. Known: {list(CUSTOM_STATIONS)}"}), 400
-
-    def num(v):
-        return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else None
-
-    aliases = {"pm25": "pm25", "pm2.5": "pm25", "pm2_5": "pm25", "pm10": "pm10", "no2": "no2",
-               "co": "co", "so2": "so2", "o3": "o3", "ozone": "o3", "nh3": "nh3"}
-    values = {}
-    for k, v in data.items():
-        col, n = aliases.get(str(k).lower()), num(v)
-        if col and hasattr(AirQualityLog, col) and n is not None and n >= 0:
-            values[col] = n
-    if not values:
-        return jsonify({"status": "error", "message": "Send at least one pollutant (pm25, pm10, no2, co, so2, o3)."}), 400
-
-    extras = {k: num(data.get(k)) for k in SENSOR_EXTRAS if hasattr(AirQualityLog, k) and num(data.get(k)) is not None}
+def _num(v):
+    if isinstance(v, bool):
+        return None
     try:
-        row = AirQualityLog(station_uid=uid, timestamp=datetime.now(timezone.utc), **values, **extras)
+        f = float(v)
+    except (TypeError, ValueError):
+        return None
+    return f if math.isfinite(f) else None
+
+
+def sensor_authorized(data):
+    """Valid key in X-API-Key header or an "api_key" body field (or the temporary open switch)."""
+    supplied = request.headers.get("X-API-Key") or str(data.get("api_key") or "")
+    if SENSOR_API_KEY and supplied and hmac.compare_digest(supplied.encode(), SENSOR_API_KEY.encode()):
+        return True
+    return SENSOR_ALLOW_NO_KEY
+
+
+def store_sensor_reading(data):
+    """
+    Save ONE reading from your own sensor as a new row (timestamped by the server).
+    Returns (ok, info). On failure, info["note"] says exactly why nothing was stored.
+    """
+    uid = next((str(data[k]) for k in UID_FIELDS if data.get(k) not in (None, "")), "")
+    if not uid and len(CUSTOM_STATIONS) == 1:
+        uid = next(iter(CUSTOM_STATIONS))      # one sensor: the device need not send an id
+    if uid not in CUSTOM_STATIONS:
+        return False, {"note": f"Unknown sensor uid '{uid}'. Known: {list(CUSTOM_STATIONS)}"}
+
+    cols = {}
+    for k, v in data.items():
+        col, n = SENSOR_ALIASES.get(str(k).lower()), _num(v)
+        if col and n is not None and hasattr(AirQualityLog, col):
+            cols[col] = n
+    pollutants = {c: v for c, v in cols.items() if c in COLUMN_FOR.values() and v >= 0}
+    if not pollutants:
+        return False, {"note": "No pollutant values (pm25, pm10, no2, co, so2, o3) in the request."}
+
+    extras = {c: v for c, v in cols.items() if c in SENSOR_EXTRAS}
+    try:
+        row = AirQualityLog(station_uid=uid, timestamp=datetime.now(timezone.utc), **pollutants, **extras)
         db.session.add(row)
         db.session.commit()
     except Exception as e:
         db.session.rollback()
-        logger.error(f"sensor ingest failed: {e}")
-        return jsonify({"status": "error", "message": "Database error."}), 500
+        logger.error(f"sensor store failed: {type(e).__name__}: {str(e)[:300]}")
+        return False, {"note": "Database error while saving."}
+    return True, {"uid": uid, "row": row,
+                  "ignored_fields": [k for k in SENSOR_EXTRAS
+                                     if _num(data.get(k)) is not None and k not in extras]}
 
-    _, aqi = indices_for_row(row)
-    return jsonify({"status": "stored", "uid": uid, "aqi": aqi,
-                    "ignored_fields": [k for k in SENSOR_EXTRAS
-                                       if data.get(k) is not None and k not in extras]})
+
+@app.route("/api/sensor/ingest", methods=["POST"])
+def sensor_ingest():
+    """
+    Save a reading from your own sensor.
+    POST  header: X-API-Key: <SENSOR_API_KEY>   (or "api_key" in the JSON body)
+    {"uid": "90001", "pm25": 35.2, "pm10": 80, "no2": 20, "co": 0.8, "so2": 5, "o3": 30,
+     "lat": 18.62, "lon": 73.80, "temperature": 29.5, "humidity": 61}
+    """
+    data = request.get_json(silent=True) or {}
+    if not (SENSOR_API_KEY or SENSOR_ALLOW_NO_KEY):
+        return jsonify({"status": "error", "message": "SENSOR_API_KEY is not configured on the server."}), 503
+    if not sensor_authorized(data):
+        return jsonify({"status": "error", "message": "Unauthorized"}), 401
+
+    ok, info = store_sensor_reading(data)
+    if not ok:
+        return jsonify({"status": "error", "message": info["note"]}), 400
+    indices, aqi = indices_for_row(info["row"])
+    return jsonify({"status": "stored", "uid": info["uid"], "aqi": aqi,
+                    "overall_aqi": aqi, "category": determine_aqi_category(aqi),
+                    "prominent_pollutant": max(indices, key=indices.get) if indices else None,
+                    "sub_indices": indices, "ignored_fields": info["ignored_fields"]})
 
 
 @app.route("/api/custom-sensor", methods=["POST"])
 def calculate_custom_aqi():
-    data = request.json or {}
+    """
+    Calculates the AQI for the posted values AND saves the reading, so a device that already
+    posts here keeps feeding the database. The reply says whether it was saved, and why not.
+    """
+    data = request.get_json(silent=True) or {}
     sub_indices = {}
     for pollutant, value in data.items():
-        if isinstance(value, (int, float)):
-            key = ALIASES.get(pollutant.upper(), pollutant.upper())
-            si = calculate_sub_index(key, value)
+        n = _num(value)
+        if n is not None:
+            key = ALIASES.get(str(pollutant).upper(), str(pollutant).upper())
+            si = calculate_sub_index(key, n)
             if si is not None:
                 sub_indices[key] = round(si, 2)
     if not sub_indices:
@@ -1860,12 +1921,25 @@ def calculate_custom_aqi():
 
     prominent = max(sub_indices, key=sub_indices.get)
     overall = round(sub_indices[prominent])
-    return jsonify({
+
+    if sensor_authorized(data):
+        stored, info = store_sensor_reading(data)
+        note = None if stored else info["note"]
+    else:
+        stored, note = False, ("Not saved: send the SENSOR_API_KEY (X-API-Key header or \"api_key\" field), "
+                               "or set SENSOR_ALLOW_NO_KEY=1 on the server.")
+    logger.info(f"custom-sensor post: fields={sorted(data)} stored={stored}" + (f" ({note})" if note else ""))
+
+    out = {
         "overall_aqi": overall,
         "prominent_pollutant": prominent,
         "category": determine_aqi_category(overall),
         "sub_indices": sub_indices,
-    })
+        "stored": stored,
+    }
+    if note:
+        out["store_note"] = note
+    return jsonify(out)
 
 
 @app.route("/api/all-stations", methods=["GET"])
