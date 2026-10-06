@@ -460,7 +460,6 @@
 # if __name__ == "__main__":
 #     app.run(debug=False, port=int(os.environ.get("PORT", 5000)))
 
-
 import os
 import hmac
 import math
@@ -610,8 +609,9 @@ with app.app_context():
 
 def display_name(uid, m=None):
     """Human-friendly label: 'Station name, City'. Falls back to parsing 'State-City-Station' uids."""
-    name = m.name if m and m.name else None
-    city = m.city if m and m.city else None
+    # The stations table may hold numbers (e.g. an older schema), so always work with text.
+    name = str(m.name) if m and m.name not in (None, "") else None
+    city = str(m.city) if m and m.city not in (None, "") else None
     if not name:
         parts = str(uid).split("-", 2)
         if len(parts) == 3 and parts[2].strip():
@@ -1059,10 +1059,11 @@ def get_all_stations():
                 "uid": row.station_uid,
                 "site_id": label,
                 "station_name": label,
-                "city": m.city if m else None,
+                "city": str(m.city) if m and m.city is not None else None,
                 # everything the search box should match: name, city, state and the raw uid
-                "search": " ".join(x for x in (label, m.name if m else None, m.city if m else None,
-                                               m.state if m else None, row.station_uid) if x),
+                "search": " ".join(str(x) for x in (label, m.name if m else None, m.city if m else None,
+                                                    m.state if m else None, row.station_uid)
+                                   if x not in (None, "")),
                 "current_aqi": aqi,
                 "lat": lat,
                 "lon": lon,
