@@ -1045,7 +1045,6 @@
 
 
 
-
 import React, { useState, useEffect, useRef } from 'react';
 import axios from 'axios';
 import Select, { components } from 'react-select';
@@ -1060,6 +1059,7 @@ import './App.css';
 import logo from './logo.png';
 
 const API = process.env.REACT_APP_API_URL || 'https://vayuwatch.onrender.com';
+const REFRESH_MS = 20000; // every screen re-reads the database every 20 seconds
 
 // Fix Leaflet icons
 delete L.Icon.Default.prototype._getIconUrl;
@@ -1381,21 +1381,35 @@ function App() {
     else document.body.classList.remove('light-mode');
   }, [isLightMode]);
 
+  // Station list (map markers, search, nearest-station): loaded once, then refreshed every 20s.
+  // Render's free tier can take a while to wake up, so a failed first load simply retries.
   useEffect(() => {
-    setErrorMessage(null);
-    axios.get(`${API}/api/all-stations?t=${new Date().getTime()}`)
-      .then(response => {
-        if(response.data.status === "success" && response.data.data.sites.length > 0) {
-            setMapStations(response.data.data.sites);
-            setSelectedUid(response.data.data.sites[0].uid);
-        } else {
+    let cancelled = false;
+    let firstLoadDone = false;
+    const loadStations = () => {
+      if (document.visibilityState === 'hidden' && firstLoadDone) return; // don't poll a background tab
+      axios.get(`${API}/api/all-stations?t=${new Date().getTime()}`)
+        .then(response => {
+          if (cancelled) return;
+          const sites = response.data?.data?.sites || [];
+          if (response.data.status === "success" && sites.length > 0) {
+            setMapStations(sites);
+            if (!firstLoadDone) setSelectedUid(sites[0].uid);   // only choose a default once
+            firstLoadDone = true;
+            setErrorMessage(null);
+          } else if (!firstLoadDone) {
             setErrorMessage("Connected to backend, but no station data was returned.");
-        }
-        setLoadingMap(false);
-      }).catch((error) => {
-        setErrorMessage(error.response?.data?.message || `Backend Error (${error.message}). Please check Render server logs.`);
-        setLoadingMap(false);
-      });
+          }
+          setLoadingMap(false);
+        }).catch((error) => {
+          if (cancelled || firstLoadDone) return;               // keep showing old data if a refresh fails
+          setErrorMessage(error.response?.data?.message || `Backend Error (${error.message}). Retrying...`);
+          setLoadingMap(false);
+        });
+    };
+    loadStations();
+    const timer = setInterval(loadStations, REFRESH_MS);
+    return () => { cancelled = true; clearInterval(timer); };
   }, []);
 
   // Latest reading + available dates for the selected station
@@ -1418,7 +1432,7 @@ function App() {
     };
 
     fetchStationData(true);
-    const refreshTimer = setInterval(() => fetchStationData(false), 30000);
+    const refreshTimer = setInterval(() => fetchStationData(false), REFRESH_MS);
     return () => { cancelled = true; clearInterval(refreshTimer); };
   }, [selectedUid]);
 
@@ -1433,7 +1447,7 @@ function App() {
         .catch(() => {});
     };
     loadHistory();
-    const t = setInterval(loadHistory, 30000);
+    const t = setInterval(loadHistory, REFRESH_MS);
     return () => { cancelled = true; clearInterval(t); };
   }, [selectedUid, timeRange]);
 

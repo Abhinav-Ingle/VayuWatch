@@ -463,9 +463,11 @@
 
 
 
-
 import os
+import hmac
+import math
 import time
+import threading
 import logging
 from collections import defaultdict, deque
 from datetime import datetime, timedelta, timezone
@@ -474,7 +476,7 @@ from types import SimpleNamespace
 from flask import Flask, request, jsonify
 from flask_cors import CORS
 from flask_sqlalchemy import SQLAlchemy
-from sqlalchemy import func, and_, inspect as sa_inspect
+from sqlalchemy import func, and_, text, inspect as sa_inspect
 from apscheduler.schedulers.background import BackgroundScheduler
 import requests
 
@@ -499,6 +501,9 @@ GOV_API_KEY = os.environ.get("GOV_API_KEY", "")
 RESOURCE_ID = os.environ.get("CPCB_RESOURCE_ID", "3b01bcb8-0b14-4abf-b6f2-c1bfd384ba69")
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
 REFRESH_TOKEN = os.environ.get("REFRESH_TOKEN", "")
+SENSOR_API_KEY = os.environ.get("SENSOR_API_KEY", "")            # pipeline 1: your own sensors POST with this key
+CPCB_INTERVAL_MIN = int(os.environ.get("CPCB_INTERVAL_MIN", "30"))  # pipeline 2: how often to poll CPCB
+CPCB_PAGE_SIZE = int(os.environ.get("CPCB_PAGE_SIZE", "1000"))
 
 DATABASE_URL = os.environ.get("DATABASE_URL")
 if not DATABASE_URL:
@@ -561,11 +566,24 @@ EXTRA_NUMERIC = ("temperature", "humidity")
 
 
 def attach_optional_columns():
+    """lat/lon/temperature/humidity are logged by your own sensors. Add the columns if the table
+    lacks them (additive, nullable, safe on existing data), then map them onto the model."""
     try:
         actual = {c["name"].lower(): c["name"] for c in sa_inspect(db.engine).get_columns("air_quality_log")}
     except Exception as e:
         logger.error(f"column inspection failed: {e}")
         return
+    if os.environ.get("AUTO_ADD_COLUMNS", "1") == "1":
+        for key in OPTIONAL_COLS:
+            if key not in actual:
+                try:
+                    db.session.execute(text(f"ALTER TABLE air_quality_log ADD COLUMN {key} DOUBLE PRECISION"))
+                    db.session.commit()
+                    actual[key] = key
+                    logger.info(f"Added column air_quality_log.{key}")
+                except Exception as e:
+                    db.session.rollback()
+                    logger.error(f"could not add column {key}: {e}")
     for key in OPTIONAL_COLS:
         if key in actual and not hasattr(AirQualityLog, key):
             setattr(AirQualityLog, key, db.Column(actual[key], db.Float, nullable=True))
@@ -667,7 +685,7 @@ def position_for(m, row):
 
 
 def ist_label(ts, fmt):
-    return ts.astimezone(IST).strftime(fmt) if ts else None
+    return as_utc(ts).astimezone(IST).strftime(fmt) if ts else None
 
 
 # ==========================================
@@ -677,55 +695,111 @@ POLLUTANT_FIELD = {"PM2.5": "pm25", "PM10": "pm10", "NO2": "no2", "CO": "co",
                    "SO2": "so2", "OZONE": "o3", "O3": "o3"}
 
 
-def fetch_and_save_all_india_data():
-    logger.info("Starting CPCB data fetch...")
-    if not GOV_API_KEY:
-        logger.error("GOV_API_KEY not set; skipping fetch.")
-        return
+FETCH_LOCK = threading.Lock()
+CPCB_STATUS = {
+    "last_run_utc": None, "ok": None, "error": None, "api_total": None, "records_fetched": 0,
+    "stations_seen": 0, "stations_with_coords": 0, "new_readings": 0, "already_stored": 0,
+    "newest_cpcb_update_seen": None,
+}
 
-    records, offset, page = [], 0, 1000
-    try:
-        for _ in range(20):  # safety cap: 20k records
-            resp = requests.get(
-                f"https://api.data.gov.in/resource/{RESOURCE_ID}",
-                params={"api-key": GOV_API_KEY, "format": "json", "limit": page, "offset": offset},
-                timeout=30,
-            )
-            resp.raise_for_status()
-            batch = resp.json().get("records", [])
-            records.extend(batch)
-            if len(batch) < page:
-                break
-            offset += page
-    except Exception as e:
-        logger.error(f"Error fetching CPCB data: {e}")
-        if not records:
-            return
 
-    groups, stations = {}, {}
-    for rec in records:
-        state, city, name = rec.get("state"), rec.get("city"), rec.get("station")
-        uid = f"{state}-{city}-{name}".replace("/", "-")
+def parse_cpcb_time(text_value):
+    for fmt in ("%d-%m-%Y %H:%M:%S", "%Y-%m-%d %H:%M:%S", "%d-%m-%Y %H:%M"):
         try:
-            ts = datetime.strptime(rec.get("last_update"), "%d-%m-%Y %H:%M:%S").replace(tzinfo=IST)
-        except Exception:
-            continue  # skip rows without a valid timestamp instead of inventing one
+            return datetime.strptime(str(text_value).strip(), fmt).replace(tzinfo=IST)
+        except (ValueError, TypeError):
+            continue
+    return None
 
+
+def as_utc(t):
+    """Compare timestamps safely whether the DB column hands back aware or naive datetimes."""
+    return t.replace(tzinfo=timezone.utc) if t.tzinfo is None else t.astimezone(timezone.utc)
+
+
+def first_value(rec, *keys):
+    for k in keys:
+        v = rec.get(k)
+        if v not in (None, "", "NA", "null"):
+            return v
+    return None
+
+
+def request_cpcb(offset, limit):
+    resp = requests.get(
+        f"https://api.data.gov.in/resource/{RESOURCE_ID}",
+        params={"api-key": GOV_API_KEY, "format": "json", "limit": limit, "offset": offset},
+        headers={"Accept": "application/json"}, timeout=45,
+    )
+    if resp.status_code != 200:
+        raise RuntimeError(f"data.gov.in returned HTTP {resp.status_code}: {resp.text[:200]}")
+    payload = resp.json()
+    if isinstance(payload, dict) and payload.get("error"):
+        raise RuntimeError(f"data.gov.in error: {payload.get('error')}")
+    return payload
+
+
+def download_cpcb_records():
+    records, offset, total = [], 0, None
+    for _ in range(60):  # safety cap
+        payload = request_cpcb(offset, CPCB_PAGE_SIZE)
+        batch = payload.get("records") or []
         try:
-            lat, lon = float(rec.get("latitude")), float(rec.get("longitude"))
+            total = int(payload.get("total"))
         except (TypeError, ValueError):
-            lat = lon = None
-        stations[uid] = dict(name=name, city=city, state=state, lat=lat, lon=lon)
+            pass
+        records.extend(batch)
+        if not batch:
+            break
+        offset += len(batch)  # advance by what we GOT, in case the server caps the page size
+        if total is not None and offset >= total:
+            break
+    return records, total
 
-        field = POLLUTANT_FIELD.get(rec.get("pollutant_id"))
-        raw = rec.get("avg_value")
-        if field and raw not in (None, "", "NA"):
-            try:
-                groups.setdefault((uid, ts), {})[field] = float(raw)
-            except ValueError:
-                pass
 
+def fetch_and_save_all_india_data():
+    """
+    PIPELINE 2 - CPCB (data.gov.in).
+    Runs every CPCB_INTERVAL_MIN minutes. For every station it compares the 'last_update' time
+    reported by CPCB with what we already hold; only readings we don't have yet are inserted.
+    """
+    if not FETCH_LOCK.acquire(blocking=False):
+        logger.info("CPCB fetch already running; skipping.")
+        return dict(CPCB_STATUS, note="already running")
+    CPCB_STATUS.update(last_run_utc=datetime.now(timezone.utc).isoformat(), ok=False, error=None,
+                       new_readings=0, already_stored=0)
     try:
+        if not GOV_API_KEY:
+            raise RuntimeError("GOV_API_KEY is not set on this server.")
+
+        records, total = download_cpcb_records()
+        CPCB_STATUS.update(api_total=total, records_fetched=len(records))
+        if not records:
+            raise RuntimeError("data.gov.in returned 0 records (check the API key / resource id).")
+
+        groups, stations = {}, {}
+        for rec in records:
+            state, city, name = rec.get("state"), rec.get("city"), rec.get("station")
+            uid = f"{state}-{city}-{name}".replace("/", "-")
+            ts = parse_cpcb_time(rec.get("last_update"))
+            if ts is None:
+                continue  # skip rows without a valid timestamp instead of inventing one
+            ts = ts.astimezone(timezone.utc)
+
+            try:
+                lat, lon = float(rec.get("latitude")), float(rec.get("longitude"))
+            except (TypeError, ValueError):
+                lat = lon = None
+            stations[uid] = dict(name=name, city=city, state=state, lat=lat, lon=lon)
+
+            field = POLLUTANT_FIELD.get(str(rec.get("pollutant_id", "")).strip().upper())
+            raw = first_value(rec, "avg_value", "pollutant_avg")  # field name differs between API versions
+            if field and raw is not None:
+                try:
+                    groups.setdefault((uid, ts), {})[field] = float(raw)
+                except ValueError:
+                    pass
+
         with app.app_context():
             known = {}
             if stations:
@@ -739,33 +813,53 @@ def fetch_and_save_all_india_data():
                     if info["lat"] is not None:
                         obj.lat, obj.lon = info["lat"], info["lon"]
 
-            # One query for existing readings instead of one query per reading.
+            # Which of these (station, update-time) pairs do we already hold?
             existing = set()
             stamps = list({ts for (_, ts) in groups})
             if stamps:
                 rows = db.session.query(AirQualityLog.station_uid, AirQualityLog.timestamp) \
                     .filter(AirQualityLog.timestamp.in_(stamps)).all()
-                existing = {(u, t) for u, t in rows}
+                existing = {(u, as_utc(t)) for u, t in rows}
 
-            added = 0
+            added = skipped = 0
             for (uid, ts), vals in groups.items():
-                if vals and (uid, ts) not in existing:
+                if not vals:
+                    continue
+                if (uid, ts) in existing:
+                    skipped += 1
+                else:
                     db.session.add(AirQualityLog(station_uid=uid, timestamp=ts, **vals))
                     added += 1
             db.session.commit()
-            logger.info(f"Saved {added} new readings for {len(stations)} stations.")
+
+        CPCB_STATUS.update(
+            ok=True, stations_seen=len(stations), new_readings=added, already_stored=skipped,
+            stations_with_coords=sum(1 for i in stations.values() if i["lat"] is not None),
+            newest_cpcb_update_seen=(max(ts for (_, ts) in groups).astimezone(IST).strftime("%d-%m-%Y %H:%M:%S IST")
+                                     if groups else None),
+        )
+        logger.info(f"CPCB: {added} new readings, {skipped} already stored, "
+                    f"{len(stations)} stations ({CPCB_STATUS['stations_with_coords']} with coordinates).")
     except Exception as e:
-        logger.error(f"DB write failed: {e}")
-        with app.app_context():
-            db.session.rollback()
+        logger.error(f"CPCB fetch failed: {e}")
+        CPCB_STATUS.update(ok=False, error=str(e)[:300])
+        try:
+            with app.app_context():
+                db.session.rollback()
+        except Exception:
+            pass
+    finally:
+        FETCH_LOCK.release()
+    return dict(CPCB_STATUS)
 
 
 def start_scheduler():
+    """One background job: CPCB every CPCB_INTERVAL_MIN minutes (30 by default)."""
     if os.environ.get("ENABLE_SCHEDULER", "1") != "1":
         return
     scheduler = BackgroundScheduler(timezone="UTC")
     scheduler.add_job(
-        func=fetch_and_save_all_india_data, trigger="interval", minutes=60,
+        func=fetch_and_save_all_india_data, trigger="interval", minutes=CPCB_INTERVAL_MIN,
         next_run_time=datetime.now(timezone.utc),  # run once immediately on boot
         max_instances=1, coalesce=True,
     )
@@ -780,36 +874,135 @@ start_scheduler()
 # ==========================================
 @app.route("/api/health", methods=["GET"])
 def health():
-    return jsonify({"status": "ok"})
+    return jsonify({"status": "ok", "cpcb_last_run": CPCB_STATUS})
 
 
 @app.route("/api/refresh", methods=["POST", "GET"])
 def refresh():
-    """Hit this from an external cron (Render free tier sleeps, so the scheduler stops)."""
+    """
+    Trigger the CPCB pipeline from an external cron (Render's free tier sleeps, so the internal
+    scheduler cannot be relied on). Call it every 30 minutes. Runs in the background and answers
+    immediately; add &wait=1 to run it inline and see the result.
+    """
     if not REFRESH_TOKEN or request.args.get("token") != REFRESH_TOKEN:
         return jsonify({"status": "error", "message": "Unauthorized"}), 401
-    fetch_and_save_all_india_data()
-    return jsonify({"status": "success"})
+    if request.args.get("wait") == "1":
+        return jsonify({"status": "done", "result": fetch_and_save_all_india_data()})
+    threading.Thread(target=fetch_and_save_all_india_data, daemon=True).start()
+    return jsonify({"status": "started"}), 202
+
+
+def probe_cpcb():
+    """Ask data.gov.in for 5 records right now and report what came back."""
+    if not GOV_API_KEY:
+        return {"reachable": False, "error": "GOV_API_KEY is not set"}
+    try:
+        payload = request_cpcb(0, 5)
+    except Exception as e:
+        return {"reachable": False, "error": str(e)[:300]}
+    recs = payload.get("records") or []
+    return {
+        "reachable": True,
+        "total_records_on_server": payload.get("total"),
+        "api_updated_date": payload.get("updated_date"),
+        "fields_in_a_record": sorted(recs[0].keys()) if recs else [],
+        "sample_record": recs[0] if recs else None,
+        "has_latitude_longitude": bool(recs and recs[0].get("latitude") and recs[0].get("longitude")),
+        "average_field_found": bool(recs and first_value(recs[0], "avg_value", "pollutant_avg") is not None),
+    }
 
 
 @app.route("/api/diagnostics", methods=["GET"])
 def diagnostics():
-    """Why are stations missing from the map? Open /api/diagnostics?token=REFRESH_TOKEN"""
+    """
+    /api/diagnostics?token=REFRESH_TOKEN             -> database + last pipeline run
+    /api/diagnostics?token=REFRESH_TOKEN&probe=1     -> also calls data.gov.in live from this server
+    """
     if not REFRESH_TOKEN or request.args.get("token") != REFRESH_TOKEN:
         return jsonify({"status": "error", "message": "Unauthorized"}), 401
+
+    custom_uids = list(CUSTOM_STATIONS)
     log_uids = {u for (u,) in db.session.query(AirQualityLog.station_uid).distinct().all() if u}
     stations = Station.query.all()
     st_uids = {st.uid for st in stations}
     missing = sorted(log_uids - st_uids)
-    return jsonify({
-        "stations_in_log_table": len(log_uids),
-        "rows_in_stations_table": len(stations),
-        "stations_with_coordinates": sum(1 for st in stations if st.lat is not None and st.lon is not None),
-        "log_uids_without_stations_row": len(missing),
-        "sample_log_uids_without_stations_row": missing[:25],
-        "sample_station_uids": sorted(st_uids)[:10],
-        "optional_columns_in_use": [c for c in OPTIONAL_COLS if hasattr(AirQualityLog, c)],
-    })
+
+    def newest(is_custom):
+        q = db.session.query(func.max(AirQualityLog.timestamp))
+        q = q.filter(AirQualityLog.station_uid.in_(custom_uids)) if is_custom \
+            else q.filter(AirQualityLog.station_uid.notin_(custom_uids))
+        ts = q.scalar()
+        return {
+            "newest_reading": ist_label(ts, "%d-%m-%Y %H:%M:%S") if ts else None,
+            "minutes_ago": round((datetime.now(timezone.utc) - as_utc(ts)).total_seconds() / 60) if ts else None,
+        }
+
+    result = {
+        "database": {
+            "stations_in_log_table": len(log_uids),
+            "rows_in_stations_table": len(stations),
+            "stations_with_coordinates": sum(1 for st in stations if st.lat is not None and st.lon is not None),
+            "log_uids_without_stations_row": len(missing),
+            "sample_log_uids_without_stations_row": missing[:15],
+            "sample_station_uids": sorted(st_uids)[:5],
+            "optional_columns_in_log_table": [c for c in OPTIONAL_COLS if hasattr(AirQualityLog, c)],
+        },
+        "pipeline_1_custom_sensors": dict(newest(True), ingest_enabled=bool(SENSOR_API_KEY)),
+        "pipeline_2_cpcb": dict(newest(False), last_run=CPCB_STATUS, interval_minutes=CPCB_INTERVAL_MIN,
+                                gov_api_key_set=bool(GOV_API_KEY)),
+    }
+    if request.args.get("probe") == "1":
+        result["pipeline_2_cpcb"]["live_api_probe"] = probe_cpcb()
+    return jsonify(result)
+
+
+@app.route("/api/sensor/ingest", methods=["POST"])
+def sensor_ingest():
+    """
+    PIPELINE 1 - your own sensors. Call this every few seconds / minutes from the device.
+
+    POST /api/sensor/ingest          header:  X-API-Key: <SENSOR_API_KEY>
+    {"uid": "90001", "pm25": 35.2, "pm10": 80, "no2": 20, "co": 0.8, "so2": 5, "o3": 30,
+     "lat": 18.62, "lon": 73.80, "temperature": 29.5, "humidity": 61}
+    Every call stores one new row (timestamped by the server); the frontend picks it up on its next refresh.
+    """
+    if not SENSOR_API_KEY:
+        return jsonify({"status": "error", "message": "SENSOR_API_KEY is not configured on the server."}), 503
+    if not hmac.compare_digest(request.headers.get("X-API-Key", ""), SENSOR_API_KEY):
+        return jsonify({"status": "error", "message": "Unauthorized"}), 401
+
+    data = request.get_json(silent=True) or {}
+    uid = str(data.get("uid") or data.get("station_uid") or "")
+    if uid not in CUSTOM_STATIONS:
+        return jsonify({"status": "error", "message": f"Unknown sensor uid. Known: {list(CUSTOM_STATIONS)}"}), 400
+
+    def num(v):
+        return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else None
+
+    aliases = {"pm25": "pm25", "pm2.5": "pm25", "pm2_5": "pm25", "pm10": "pm10", "no2": "no2",
+               "co": "co", "so2": "so2", "o3": "o3", "ozone": "o3"}
+    values = {}
+    for k, v in data.items():
+        col, n = aliases.get(str(k).lower()), num(v)
+        if col and n is not None and n >= 0:
+            values[col] = n
+    if not values:
+        return jsonify({"status": "error", "message": "Send at least one pollutant (pm25, pm10, no2, co, so2, o3)."}), 400
+
+    extras = {k: num(data.get(k)) for k in OPTIONAL_COLS if hasattr(AirQualityLog, k) and num(data.get(k)) is not None}
+    try:
+        row = AirQualityLog(station_uid=uid, timestamp=datetime.now(timezone.utc), **values, **extras)
+        db.session.add(row)
+        db.session.commit()
+    except Exception as e:
+        db.session.rollback()
+        logger.error(f"sensor ingest failed: {e}")
+        return jsonify({"status": "error", "message": "Database error."}), 500
+
+    _, aqi = indices_for_row(row)
+    return jsonify({"status": "stored", "uid": uid, "aqi": aqi,
+                    "ignored_fields": [k for k in ("lat", "lon", "temperature", "humidity")
+                                       if data.get(k) is not None and k not in extras]})
 
 
 @app.route("/api/custom-sensor", methods=["POST"])
@@ -871,7 +1064,7 @@ def get_all_stations():
                 "current_aqi": aqi,
                 "lat": lat,
                 "lon": lon,
-                "last_updated": row.timestamp.isoformat() if row.timestamp else None,
+                "last_updated": as_utc(row.timestamp).isoformat() if row.timestamp else None,
                 "pollutants": indices,
             })
         sites.sort(key=lambda s: s["site_id"] or "")
@@ -900,7 +1093,7 @@ def get_station_latest(uid):
             "site_id": display_name(uid, m),
             "current_aqi": aqi if aqi is not None else 0,
             "last_update": ist_label(row.timestamp, "%d-%m-%Y %H:%M:%S"),  # format LiveClock parses
-            "timestamp": row.timestamp.isoformat() if row.timestamp else None,
+            "timestamp": as_utc(row.timestamp).isoformat() if row.timestamp else None,
             "pollutants": indices,  # iAQI sub-indices, keys: PM2.5, PM10, NO2, CO, SO2, OZONE
         },
     })
@@ -915,7 +1108,7 @@ def bucket_rows(rows, bucket_seconds):
     """Average raw readings into fixed time buckets so frequent sensors stay chart-friendly."""
     buckets = {}
     for r in rows:
-        buckets.setdefault(int(r.timestamp.timestamp() // bucket_seconds), []).append(r)
+        buckets.setdefault(int(as_utc(r.timestamp).timestamp() // bucket_seconds), []).append(r)
     out = []
     for k in sorted(buckets):
         grp = buckets[k]
@@ -972,7 +1165,7 @@ def get_station_history(uid):
             if latest is None:
                 rows = []
             else:
-                cutoff = latest - timedelta(hours=hours)
+                cutoff = as_utc(latest) - timedelta(hours=hours)
                 rows = q.filter(AirQualityLog.timestamp >= cutoff) \
                         .order_by(AirQualityLog.timestamp.desc()).limit(50000).all()[::-1]
                 rows = bucket_rows(rows, max(60, int(hours * 3600 / 90)))  # about 90 points max
