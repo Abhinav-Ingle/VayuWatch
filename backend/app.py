@@ -461,8 +461,6 @@
 #     app.run(debug=False, port=int(os.environ.get("PORT", 5000)))
 
 
-
-
 import os
 import hmac
 import math
@@ -573,10 +571,12 @@ def attach_optional_columns():
     except Exception as e:
         logger.error(f"column inspection failed: {e}")
         return
-    if os.environ.get("AUTO_ADD_COLUMNS", "1") == "1":
+    if os.environ.get("AUTO_ADD_COLUMNS", "0") == "1":  # opt-in; or run the SQL in Supabase yourself
         for key in OPTIONAL_COLS:
             if key not in actual:
                 try:
+                    if db.engine.dialect.name == "postgresql":
+                        db.session.execute(text("SET LOCAL lock_timeout = '5s'"))
                     db.session.execute(text(f"ALTER TABLE air_quality_log ADD COLUMN {key} DOUBLE PRECISION"))
                     db.session.commit()
                     actual[key] = key
@@ -1036,7 +1036,9 @@ def get_all_stations():
             func.max(AirQualityLog.timestamp).label("ts"),
         ).filter(AirQualityLog.station_uid.isnot(None)).group_by(AirQualityLog.station_uid).subquery()
 
-        rows = db.session.query(AirQualityLog).join(
+        wanted = ["station_uid", "timestamp", "pm25", "pm10", "no2", "co", "so2", "o3"] + \
+                 [k for k in OPTIONAL_COLS if hasattr(AirQualityLog, k)]
+        rows = db.session.query(*[getattr(AirQualityLog, k).label(k) for k in wanted]).join(
             latest, and_(AirQualityLog.station_uid == latest.c.uid,
                          AirQualityLog.timestamp == latest.c.ts)
         ).all()
@@ -1070,9 +1072,12 @@ def get_all_stations():
         sites.sort(key=lambda s: s["site_id"] or "")
         return jsonify({"status": "success", "data": {"sites": sites}})
     except Exception as e:
-        logger.error(f"all-stations failed: {e}")
+        logger.exception("all-stations failed")
         db.session.rollback()
-        return jsonify({"status": "error", "message": "Database error."}), 500
+        body = {"status": "error", "message": "Database error."}
+        if REFRESH_TOKEN and request.args.get("token") == REFRESH_TOKEN:  # owner-only: show the real cause
+            body["detail"] = f"{type(e).__name__}: {str(e)[:600]}"
+        return jsonify(body), 500
 
 
 @app.route("/api/station/<uid>", methods=["GET"])
