@@ -69,7 +69,7 @@
 //       if (markerRef.current) markerRef.current.openPopup();
 //     }, 100);
 //     return () => clearTimeout(timer);
-//   }, [position]);
+//   }, [position[0], position[1]]);
 //   return icon ? (
 //     <Marker position={position} icon={icon} ref={markerRef}>
 //       <Popup autoClose={false} closeOnClick={false}>{children}</Popup>
@@ -285,12 +285,12 @@
 //   );
 // };
 
-// const MapUpdater = ({ center, bounds }) => {
+// const MapUpdater = ({ lat, lon, bounds }) => {
 //   const map = useMap();
 //   useEffect(() => {
 //     if (bounds) map.fitBounds(bounds, { padding: [50, 50], maxZoom: 16 });
-//     else if (center) map.setView(center, 16);
-//   }, [center, bounds, map]);
+//     else if (Number.isFinite(lat) && Number.isFinite(lon)) map.setView([lat, lon], 15);
+//   }, [lat, lon, bounds, map]);
 //   return null;
 // };
 
@@ -505,6 +505,7 @@
 
 //         let nearestStation = null; let minDistance = Infinity;
 //         mapStations.forEach(station => {
+//           if (!Number.isFinite(station.lat) || !Number.isFinite(station.lon)) return;
 //           const dist = getDistanceFromLatLonInKm(userLat, userLon, station.lat, station.lon);
 //           if (dist < minDistance) { minDistance = dist; nearestStation = station; }
 //         });
@@ -548,6 +549,7 @@
 //   if (mapStations.length === 0) return <div style={{ padding: '50px', color: 'white' }}>Waiting for data...</div>;
 
 //   const selectedMapData = mapStations.find(site => site.uid === selectedUid) || mapStations[0];
+//   const hasCoords = Number.isFinite(selectedMapData.lat) && Number.isFinite(selectedMapData.lon);
 //   const pollutants = stationDetails?.pollutants || {};
 //   const aqi = stationDetails?.current_aqi || selectedMapData.current_aqi;
 //   const stationName = stationDetails?.site_id || selectedMapData.site_id;
@@ -849,12 +851,17 @@
 //                       <option value="OZONE">Show: O3</option>
 //                     </select>
 
-//                     <MapContainer center={[selectedMapData.lat || 20.5, selectedMapData.lon || 78.9]} zoom={16} style={{ height: '100%', width: '100%' }} zoomControl={false}>
+//                     {!hasCoords ? (
+//                       <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', textAlign: 'center', padding: '20px', color: 'var(--text-muted)', backgroundColor: 'var(--bg-main)' }}>
+//                         Location not available for this station yet.
+//                       </div>
+//                     ) : (
+//                     <MapContainer key={selectedUid} center={[selectedMapData.lat, selectedMapData.lon]} zoom={15} style={{ height: '100%', width: '100%' }} zoomControl={false}>
 //                       <TileLayer url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}" attribution="&copy; Esri" />
 //                       <TileLayer url="https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}" />
-//                       <MapUpdater center={[selectedMapData.lat || 20.5, selectedMapData.lon || 78.9]} bounds={mapBounds} />
+//                       <MapUpdater lat={selectedMapData.lat} lon={selectedMapData.lon} bounds={mapBounds} />
                       
-//                       <AutoPopupMarker position={[selectedMapData.lat || 20.5, selectedMapData.lon || 78.9]}><strong>{stationName}</strong></AutoPopupMarker>
+//                       <AutoPopupMarker position={[selectedMapData.lat, selectedMapData.lon]}><strong>{stationName}</strong></AutoPopupMarker>
                       
 //                       {selectedUid >= 90000 && customTrailPoints.map((pt, idx) => {
 //                         const ptStatus = getNaqiStatus(pt.aqi);
@@ -881,6 +888,7 @@
 
 //                       {userLocation && <AutoPopupMarker position={[userLocation.lat, userLocation.lon]} icon={userLocationIcon}><strong>You are here!</strong></AutoPopupMarker>}
 //                     </MapContainer>
+//                     )}
 //                   </div>
 //                 </div>
 
@@ -957,26 +965,30 @@
 //               </select>
 
 //               <MapContainer center={[22.5937, 78.9629]} zoom={5} style={{ height: '100%', width: '100%', minHeight: '450px', position: 'absolute', top: 0, left: 0 }}>
-//                 <TileLayer url={isLightMode ? "https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png" : "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"} attribution="&copy; OpenStreetMap contributors" />
+//                 <TileLayer
+//                   key={isLightMode ? 'light-base' : 'dark-base'}
+//                   url={isLightMode ? "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}" : "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}"}
+//                   attribution="&copy; Esri" />
+//                 <TileLayer
+//                   key={isLightMode ? 'light-ref' : 'dark-ref'}
+//                   url={isLightMode ? "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}" : "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}"} />
                 
 //                 {mapStations.map(site => {
-//                   if (!site.lat || !site.lon || (site.lat === 20.59 && site.lon === 78.96)) return null;
+//                   if (!Number.isFinite(site.lat) || !Number.isFinite(site.lon)) return null;
 
 //                   let displayValue = site.current_aqi || 0;
                   
 //                   if (mapParameter !== 'AQI') {
-//                     if (site.pollutants && site.pollutants[mapParameter] !== undefined) {
-//                       displayValue = site.pollutants[mapParameter] === "NA" ? 0 : parseInt(site.pollutants[mapParameter]);
-//                     } else {
-//                       displayValue = Math.max(0, Math.round(site.current_aqi * (mapParameter === 'PM2.5' ? 0.65 : 0.85)));
-//                     }
+//                     const pv = site.pollutants ? site.pollutants[mapParameter] : null;
+//                     if (pv === null || pv === undefined || pv === "NA") return null;
+//                     displayValue = Math.round(Number(pv));
 //                   }
 
 //                   const siteStatus = getNaqiStatus(displayValue);
 //                   const numberedIcon = createNumberedIcon(displayValue, siteStatus.bg, siteStatus.text);
 
 //                   return (
-//                     <Marker key={site.uid} position={[site.lat, site.lon]} icon={numberedIcon} eventHandlers={{ click: () => { setSelectedUid(site.uid); setActiveViewTab('overview'); } }}>
+//                     <Marker key={site.uid} position={[site.lat, site.lon]} icon={numberedIcon} eventHandlers={{ click: () => { setSelectedUid(site.uid); setMapBounds(null); setActiveViewTab('overview'); } }}>
 //                       <Popup>
 //                         <div>
 //                           <strong>{site.site_id}</strong><br/>
@@ -1028,6 +1040,12 @@
 
 
 
+
+
+
+
+
+
 import React, { useState, useEffect, useRef } from 'react';
 import axios from 'axios';
 import Select, { components } from 'react-select';
@@ -1040,6 +1058,8 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import './App.css';
 import logo from './logo.png';
+
+const API = process.env.REACT_APP_API_URL || 'https://vayuwatch.onrender.com';
 
 // Fix Leaflet icons
 delete L.Icon.Default.prototype._getIconUrl;
@@ -1135,13 +1155,13 @@ const VayuWatchChat = ({ stationUid, stationName, isLightMode }) => {
     setInput("");
     setLoading(true);
     try {
-      const response = await fetch("https://vayuwatch.onrender.com/api/chat", {
+      const response = await fetch(`${API}/api/chat`, {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ message: userMessage, uid: stationUid, stationName: stationName })
       });
       const data = await response.json();
       if (data.status === "success") { setMessages(prev => [...prev, { text: data.reply, sender: "ai" }]); } 
-      else { setMessages(prev => [...prev, { text: data.message, sender: "ai" }]); }
+      else { setMessages(prev => [...prev, { text: data.message || "Sorry, something went wrong.", sender: "ai" }]); }
     } catch (error) {
       setMessages(prev => [...prev, { text: "Network error. Server might be sleeping.", sender: "ai" }]);
     }
@@ -1191,7 +1211,7 @@ const VayuWatchChat = ({ stationUid, stationName, isLightMode }) => {
             <div ref={messagesEndRef} />
           </div>
           <div style={{ display: 'flex', padding: '15px', backgroundColor: 'var(--bg-panel)', borderTop: '1px solid var(--border-color)' }}>
-            <input type="text" value={input} onChange={(e) => setInput(e.target.value)} onKeyPress={(e) => e.key === 'Enter' && sendMessage()} placeholder="Ask about this station..."
+            <input type="text" value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && sendMessage()} placeholder="Ask about this station..."
               style={{ flex: 1, padding: '10px 15px', borderRadius: '20px', border: '1px solid var(--border-hover)', backgroundColor: 'var(--bg-input)', color: 'var(--text-main)', outline: 'none' }} />
             <button onClick={sendMessage} style={{ marginLeft: '10px', backgroundColor: 'var(--accent)', color: 'white', border: 'none', borderRadius: '50%', width: '40px', height: '40px', cursor: 'pointer', display: 'flex', justifyContent: 'center', alignItems: 'center' }}>➤</button>
           </div>
@@ -1306,11 +1326,11 @@ const HalfGauge = ({ value, max, color }) => {
   );
 };
 
-const Sparkline = ({ currentValue, color }) => {
-  const mockData = [ { val: currentValue * 0.8 }, { val: currentValue * 0.85 }, { val: currentValue * 0.95 }, { val: currentValue * 0.9 }, { val: currentValue } ];
+const Sparkline = ({ currentValue, color, data }) => {
+  const series = data && data.length > 1 ? data : [{ val: currentValue }, { val: currentValue }];
   return (
     <div style={{ height: '40px', width: '100%', marginTop: '15px' }}>
-      <ResponsiveContainer><LineChart data={mockData}><Line type="monotone" dataKey="val" stroke={color} strokeWidth={2} dot={false} isAnimationActive={false} /></LineChart></ResponsiveContainer>
+      <ResponsiveContainer><LineChart data={series}><Line type="monotone" dataKey="val" stroke={color} strokeWidth={2} dot={false} isAnimationActive={false} /></LineChart></ResponsiveContainer>
     </div>
   );
 };
@@ -1363,7 +1383,7 @@ function App() {
 
   useEffect(() => {
     setErrorMessage(null);
-    axios.get(`https://vayuwatch.onrender.com/api/all-stations?t=${new Date().getTime()}`)
+    axios.get(`${API}/api/all-stations?t=${new Date().getTime()}`)
       .then(response => {
         if(response.data.status === "success" && response.data.data.sites.length > 0) {
             setMapStations(response.data.data.sites);
@@ -1378,38 +1398,44 @@ function App() {
       });
   }, []);
 
+  // Latest reading + available dates for the selected station
   useEffect(() => {
     if (!selectedUid) return;
-    
+    let cancelled = false;
+    setStationDetails(null);
+    setHistoryData([]);
+
     const fetchStationData = (isInitialLoad = false) => {
       if (isInitialLoad) setLoadingDetails(true);
-      
-      const fetchLive = axios.get(`https://vayuwatch.onrender.com/api/station/${selectedUid}`);
-      const fetchHistory = axios.get(`https://vayuwatch.onrender.com/api/station/${selectedUid}/history`);
+      axios.get(`${API}/api/station/${selectedUid}`)
+        .then(res => { if (!cancelled && res.data.status === "success") setStationDetails(res.data.data); })
+        .catch(() => {})
+        .finally(() => { if (!cancelled && isInitialLoad) setLoadingDetails(false); });
 
-      Promise.all([fetchLive, fetchHistory])
-        .then(([liveRes, historyRes]) => {
-          if (liveRes.data.status === "success") setStationDetails(liveRes.data.data);
-          if (historyRes.data.status === "success") setHistoryData(historyRes.data.data);
-          else if (isInitialLoad) setHistoryData([]);
-          
-          if (isInitialLoad) setLoadingDetails(false);
-        })
-        .catch(() => {
-          if (isInitialLoad) { setLoadingDetails(false); setHistoryData([]); }
-        });
-
-      axios.get(`https://vayuwatch.onrender.com/api/station/${selectedUid}/available-dates`)
-        .then(res => {
-          if (res.data.status === "success") setAvailableDates(res.data.available_dates);
-        }).catch(() => {});
+      axios.get(`${API}/api/station/${selectedUid}/available-dates`)
+        .then(res => { if (!cancelled && res.data.status === "success") setAvailableDates(res.data.available_dates); })
+        .catch(() => {});
     };
 
     fetchStationData(true);
-    const refreshTimer = setInterval(() => { fetchStationData(false); }, 30000); 
-    return () => clearInterval(refreshTimer);
-
+    const refreshTimer = setInterval(() => fetchStationData(false), 30000);
+    return () => { cancelled = true; clearInterval(refreshTimer); };
   }, [selectedUid]);
+
+  // Chart history: re-fetched when the station OR the 6h/12h/24h range changes.
+  // The server returns the real last-N-hours (averaged into buckets), whatever the logging frequency.
+  useEffect(() => {
+    if (!selectedUid) return;
+    let cancelled = false;
+    const loadHistory = () => {
+      axios.get(`${API}/api/station/${selectedUid}/history?hours=${timeRange}`)
+        .then(res => { if (!cancelled && res.data.status === "success") setHistoryData(res.data.data); })
+        .catch(() => {});
+    };
+    loadHistory();
+    const t = setInterval(loadHistory, 30000);
+    return () => { cancelled = true; clearInterval(t); };
+  }, [selectedUid, timeRange]);
 
   const handleExecuteDownload = async () => {
     if (!rangeStart || !rangeEnd) {
@@ -1420,7 +1446,7 @@ function App() {
     setIsDownloading(true);
     
     try {
-      const res = await axios.get(`https://vayuwatch.onrender.com/api/station/${selectedUid}/history?start=${rangeStart}&end=${rangeEnd}`);
+      const res = await axios.get(`${API}/api/station/${selectedUid}/history?start=${rangeStart}&end=${rangeEnd}`);
       const exportData = res.data.data;
 
       if (!exportData || exportData.length === 0) {
@@ -1579,10 +1605,16 @@ function App() {
   if (mapStations.length === 0) return <div style={{ padding: '50px', color: 'white' }}>Waiting for data...</div>;
 
   const selectedMapData = mapStations.find(site => site.uid === selectedUid) || mapStations[0];
-  const hasCoords = Number.isFinite(selectedMapData.lat) && Number.isFinite(selectedMapData.lon);
+  const latestLoggedPoint = [...historyData].reverse().find(r => Number.isFinite(r.lat) && Number.isFinite(r.lon));
+  const mapLat = Number.isFinite(selectedMapData.lat) ? selectedMapData.lat : (stationDetails?.lat ?? latestLoggedPoint?.lat);
+  const mapLon = Number.isFinite(selectedMapData.lon) ? selectedMapData.lon : (stationDetails?.lon ?? latestLoggedPoint?.lon);
+  const hasCoords = Number.isFinite(mapLat) && Number.isFinite(mapLon);
   const pollutants = stationDetails?.pollutants || {};
   const aqi = stationDetails?.current_aqi || selectedMapData.current_aqi;
   const stationName = stationDetails?.site_id || selectedMapData.site_id;
+  const labelFor = (site) => (site.uid === selectedUid && stationDetails?.site_id) ? stationDetails.site_id : site.site_id;
+  const searchOptions = mapStations.map(site => ({ value: site.uid, label: labelFor(site), search: `${labelFor(site)} ${site.search || ''}` }));
+  const selectedOption = searchOptions.find(o => o.value === selectedUid) || null;
   const stationTimestamp = stationDetails?.last_update || "Fetching..."; 
   const colors = ['#a855f7', '#3b82f6', '#14b8a6', '#f43f5e', '#f59e0b', '#ec4899', '#84cc16'];
 
@@ -1609,7 +1641,7 @@ function App() {
       comprehensiveData = [singlePoint];
   }
 
-  const filteredHistoryData = comprehensiveData.slice(-timeRange);
+  const filteredHistoryData = comprehensiveData;
 
   let specificChartTitle = activeChart;
   let specificChartValue = aqi;
@@ -1714,9 +1746,9 @@ function App() {
               {pickingDate && (
                 <div className="modal-calendar-popover">
                   <div className="calendar-header">
-                    <button onClick={() => setCalendarMonth(new Date(calendarMonth.setMonth(calendarMonth.getMonth() - 1)))}>◀</button>
+                    <button onClick={() => setCalendarMonth(new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() - 1, 1))}>◀</button>
                     <span>{calendarMonth.toLocaleString('default', { month: 'long', year: 'numeric' })}</span>
-                    <button onClick={() => setCalendarMonth(new Date(calendarMonth.setMonth(calendarMonth.getMonth() + 1)))}>▶</button>
+                    <button onClick={() => setCalendarMonth(new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() + 1, 1))}>▶</button>
                   </div>
                   <div className="calendar-days-grid">
                     {['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].map(d => (<div key={d} className="calendar-day-label">{d}</div>))}
@@ -1743,7 +1775,7 @@ function App() {
         </div>
       )}
 
-      <div className="sidebar"><div style={{ cursor: 'pointer', transition: 'transform 0.2s', ':hover': { transform: 'scale(1.05)' } }}><img src={logo} alt="VayuWatch Logo" style={{ width: '46px', height: '46px' }} /></div></div>
+      <div className="sidebar"><div style={{ cursor: 'pointer', transition: 'transform 0.2s' }}><img src={logo} alt="VayuWatch Logo" style={{ width: '46px', height: '46px' }} /></div></div>
       <div className="main-content">
         <header className="header">
           <div className="header-left">
@@ -1753,7 +1785,7 @@ function App() {
             </div>
             <div className="search-wrapper">
               <div className="search-container">
-                <Select components={{ DropdownIndicator }} options={mapStations.map(site => ({ value: site.uid, label: site.site_id }))} value={selectedMapData ? { value: selectedMapData.uid, label: selectedMapData.site_id } : null}
+                <Select components={{ DropdownIndicator }} options={searchOptions} value={selectedOption} filterOption={(opt, input) => (opt.data.search || opt.label).toLowerCase().includes(input.toLowerCase())}
                   onChange={(opt) => { setSelectedUid(opt.value); setMapBounds(null); setActiveChart('AQI'); setActiveViewTab('overview'); }} styles={getSearchStyles(isLightMode)} placeholder="Search station or city..." isSearchable={true} />
               </div>
               <button className="locate-btn" onClick={handleLocateMe} disabled={isLocating} title="Find nearest station">{isLocating ? "⏳" : "📍"}</button>
@@ -1847,8 +1879,8 @@ function App() {
                       return (
                         <div className={`kpi-card interactive-card ${activeChart === name ? 'active-card' : ''}`} key={name} onClick={() => setActiveChart(name)}>
                           <div className="kpi-header"><h4 style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '0 0 15px 0' }}>{name}</h4></div>
-                          <div className="kpi-top-row"><div className="kpi-text"><h2>{rawValue} {name !== 'TEMPERATURE' && name !== 'HUMIDITY' && name !== 'GAS_RAW' && <span className="kpi-unit">iAQI</span>}</h2></div><HalfGauge value={gaugeValue} max={150} color={color} /></div>
-                          <Sparkline currentValue={gaugeValue} color={color} />
+                          <div className="kpi-top-row"><div className="kpi-text"><h2>{rawValue} {name !== 'TEMPERATURE' && name !== 'HUMIDITY' && name !== 'GAS_RAW' && <span className="kpi-unit">iAQI</span>}</h2></div><HalfGauge value={gaugeValue} max={500} color={color} /></div>
+                          <Sparkline currentValue={gaugeValue} color={color} data={filteredHistoryData.map(r => ({ val: Number(r[name]) || 0 }))} />
                         </div>
                       );
                     }) : (
@@ -1886,14 +1918,14 @@ function App() {
                         Location not available for this station yet.
                       </div>
                     ) : (
-                    <MapContainer key={selectedUid} center={[selectedMapData.lat, selectedMapData.lon]} zoom={15} style={{ height: '100%', width: '100%' }} zoomControl={false}>
+                    <MapContainer key={selectedUid} center={[mapLat, mapLon]} zoom={15} style={{ height: '100%', width: '100%' }} zoomControl={false}>
                       <TileLayer url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}" attribution="&copy; Esri" />
                       <TileLayer url="https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}" />
-                      <MapUpdater lat={selectedMapData.lat} lon={selectedMapData.lon} bounds={mapBounds} />
+                      <MapUpdater lat={mapLat} lon={mapLon} bounds={mapBounds} />
                       
-                      <AutoPopupMarker position={[selectedMapData.lat, selectedMapData.lon]}><strong>{stationName}</strong></AutoPopupMarker>
+                      <AutoPopupMarker position={[mapLat, mapLon]}><strong>{stationName}</strong></AutoPopupMarker>
                       
-                      {selectedUid >= 90000 && customTrailPoints.map((pt, idx) => {
+                      {Number(selectedUid) >= 90000 && customTrailPoints.map((pt, idx) => {
                         const ptStatus = getNaqiStatus(pt.aqi);
                         return (
                           <CircleMarker key={idx} center={[pt.lat, pt.lon]} radius={5} pathOptions={{ color: '#fff', fillColor: ptStatus.bg, fillOpacity: 1, weight: 1.5 }}>
@@ -2029,7 +2061,7 @@ function App() {
                   );
                 })}
 
-                {selectedUid >= 90000 && customTrailPoints.map((pt, idx) => {
+                {Number(selectedUid) >= 90000 && customTrailPoints.map((pt, idx) => {
                   const ptStatus = getNaqiStatus(pt.aqi);
                   return (
                     <CircleMarker key={idx} center={[pt.lat, pt.lon]} radius={5} pathOptions={{ color: '#fff', fillColor: ptStatus.bg, fillOpacity: 1, weight: 1.5 }}>
