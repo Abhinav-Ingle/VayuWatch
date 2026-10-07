@@ -2228,7 +2228,6 @@
 
 
 
-
 import React, { useState, useEffect, useRef } from 'react';
 import axios from 'axios';
 import Select, { components } from 'react-select';
@@ -2252,6 +2251,22 @@ const POLLUTANT_META = {
   'OZONE': { unit: 'µg/m³', max: 748 }, 'NH3': { unit: 'µg/m³', max: 1800 },
   'CO': { unit: 'mg/m³', max: 34 },
 };
+
+const POLLUTANT_ORDER = ['PM2.5', 'PM10', 'NO2', 'SO2', 'CO', 'OZONE', 'NH3'];
+
+// Export columns hold the ACTUAL measured values (r.raw), never the calculated index (only AQI itself is an index).
+const EXPORT_COLUMNS = [
+  { csv: 'AQI', pdf: 'AQI', get: r => r.AQI },
+  { csv: 'PM2.5 (µg/m³)', pdf: 'PM2.5 µg/m³', get: r => r.raw?.['PM2.5'] },
+  { csv: 'PM10 (µg/m³)', pdf: 'PM10 µg/m³', get: r => r.raw?.PM10 },
+  { csv: 'NO2 (µg/m³)', pdf: 'NO2 µg/m³', get: r => r.raw?.NO2 },
+  { csv: 'SO2 (µg/m³)', pdf: 'SO2 µg/m³', get: r => r.raw?.SO2 },
+  { csv: 'CO (mg/m³)', pdf: 'CO mg/m³', get: r => r.raw?.CO },
+  { csv: 'O3 (µg/m³)', pdf: 'O3 µg/m³', get: r => r.raw?.OZONE },
+  { csv: 'NH3 (µg/m³)', pdf: 'NH3 µg/m³', get: r => r.raw?.NH3 },
+  { csv: 'Temperature (°C)', pdf: 'Temp °C', get: r => r.TEMPERATURE },
+  { csv: 'Humidity (%)', pdf: 'Hum %', get: r => r.HUMIDITY },
+];
 
 // Evenly pick at most `max` items (always keeps the first and last) - for the small sparklines/bars.
 const thin = (arr, max) => {
@@ -2690,47 +2705,44 @@ function App() {
         return;
       }
 
+      // Columns with no data at all (e.g. NO2 for a sensor that has none) are left out.
+      const columns = EXPORT_COLUMNS.filter(c => exportData.some(row => c.get(row) !== undefined && c.get(row) !== null));
+      const timeOf = (row) => row.timestamp || row.time;
+      const fileBase = `VayuWatch_${stationName?.replace(/\s+/g, '_')}_${rangeStart}_to_${rangeEnd}`;
+
       if (exportFormat === 'csv') {
-        const headers = ["Date & Time", "AQI", "PM2.5", "PM10", "NO2", "CO", "SO2", "OZONE", "NH3", "Temperature", "Humidity"];
-        const csvRows = exportData.map(row => {
-          const timeVal = row.timestamp || row.time;
-          return [timeVal, row.AQI, row['PM2.5'], row.PM10, row.NO2, row.CO, row.SO2, row.OZONE, row.NH3 ?? 'NA', row.TEMPERATURE ?? 'NA', row.HUMIDITY ?? 'NA'].join(',');
-        });
-        const csvContent = [headers.join(','), ...csvRows].join('\n');
+        const headers = ['Date & Time (IST)', ...columns.map(c => c.csv)];
+        const csvRows = exportData.map(row => [timeOf(row), ...columns.map(c => c.get(row) ?? 'NA')].join(','));
+        const csvContent = '\uFEFF' + [headers.join(','), ...csvRows].join('\n');   // BOM so Excel reads µ and ° correctly
         const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
         const url = URL.createObjectURL(blob);
         const link = document.createElement('a');
         link.href = url;
-        link.setAttribute('download', `VayuWatch_${stationName?.replace(/\s+/g, '_')}_${rangeStart}_to_${rangeEnd}.csv`);
+        link.setAttribute('download', `${fileBase}.csv`);
         document.body.appendChild(link);
         link.click();
         document.body.removeChild(link);
 
       } else {
-        const doc = new jsPDF('landscape'); 
-        
+        const doc = new jsPDF('landscape');
+
         doc.setFontSize(18); doc.setTextColor(59, 130, 246);
         doc.text("VayuWatch Air Quality Report", 14, 20);
         doc.setFontSize(11); doc.setTextColor(50, 50, 50);
         doc.text(`Station: ${stationName}`, 14, 30);
         doc.text(`Range: ${rangeStart} to ${rangeEnd}`, 14, 37);
+        doc.setFontSize(9);
+        doc.text("Values are actual measurements (pollutants in ug/m3, CO in mg/m3); AQI is the calculated Indian NAQI.", 14, 43);
 
-        const tableColumn = ["Date & Time", "AQI", "PM2.5", "PM10", "NO2", "CO", "SO2", "O3", "NH3", "Temp", "Hum"];
-        const tableRows = exportData.map(row => {
-          const timeVal = row.timestamp || row.time;
-          return [
-            timeVal, row.AQI ?? "-", row['PM2.5'] ?? "-", row.PM10 ?? "-", row.NO2 ?? "-", row.CO ?? "-", row.SO2 ?? "-", row.OZONE ?? "-", row.NH3 ?? "-",
-            row.TEMPERATURE != null ? `${row.TEMPERATURE}°C` : "-", row.HUMIDITY != null ? `${row.HUMIDITY}%` : "-"
-          ]
-        });
+        const tableRows = exportData.map(row => [timeOf(row), ...columns.map(c => c.get(row) ?? "-")]);
 
         autoTable(doc, {
-          head: [tableColumn], body: tableRows, startY: 45, theme: 'striped',
+          head: [['Date & Time (IST)', ...columns.map(c => c.pdf)]], body: tableRows, startY: 48, theme: 'striped',
           styles: { fontSize: 8, halign: 'center', cellPadding: 2 },
           headStyles: { fillColor: [59, 130, 246], textColor: 255 }
         });
-        
-        doc.save(`VayuWatch_${stationName?.replace(/\s+/g, '_')}_${rangeStart}_to_${rangeEnd}.pdf`);
+
+        doc.save(`${fileBase}.pdf`);
       }
 
       setShowExportModal(false);
@@ -2870,7 +2882,6 @@ function App() {
     ...readingEntries,
   ];
   const allValues = { ...pollutants, ...(stationDetails?.readings || {}) };
-  const activePollutantKeys = activePollutantEntries.map(([k]) => k);
 
   const getNaqiStatus = (value) => {
     if (value <= 50) return { label: 'Good', bg: '#00b050', text: '#fff', advice: 'Minimal impact' }; 
@@ -2894,8 +2905,17 @@ function App() {
   // The trend chart plots the ACTUAL measured values (r.raw), not the calculated index.
   const lineData = withGaps(comprehensiveData.filter(r => Number.isFinite(r.ts)).map(r => {
     const base = (r.raw && Object.keys(r.raw).length) ? r.raw : r;
-    return { ts: r.ts, ...base };
+    const row = { ts: r.ts, ...base };
+    Object.keys(READING_META).forEach(k => { if (r[k] !== undefined && r[k] !== null) row[k] = r[k]; });   // temperature, humidity
+    return row;
   }));
+  // Every parameter that has data in this window gets a line. A pollutant that is 0 in every row means
+  // "not measured" (e.g. gases on a PM-only sensor) and is skipped.
+  const trendKeys = [...POLLUTANT_ORDER, ...Object.keys(READING_META)].filter(k =>
+    lineData.some(r => r[k] !== undefined && r[k] !== null && ((k in READING_META) || r[k] !== 0)));
+  const hasReadingLines = trendKeys.some(k => k in READING_META);
+  const trendLabel = (k) => k === 'OZONE' ? 'O3' : k === 'TEMPERATURE' ? 'Temperature' : k === 'HUMIDITY' ? 'Humidity' : k;
+  const trendColor = (k, i) => k === 'TEMPERATURE' ? '#f97316' : k === 'HUMIDITY' ? '#06b6d4' : colors[i % colors.length];
 
   let specificChartTitle = activeChart;
   let specificChartValue = aqi;
@@ -3108,18 +3128,19 @@ function App() {
                     </div>
                   </div>
 
-                  <div style={{ fontSize: '12px', color: 'var(--text-muted)', margin: '-5px 0 10px' }}>Actual measured values in µg/m³ (CO in mg/m³)</div>
+                  <div style={{ fontSize: '12px', color: 'var(--text-muted)', margin: '-5px 0 10px' }}>{hasReadingLines ? 'Actual measured values. Pollutants in µg/m³ (CO in mg/m³) on the left axis; temperature (°C) and humidity (%) on the right axis.' : 'Actual measured values in µg/m³ (CO in mg/m³)'}</div>
                   <div style={{ height: '300px', width: '100%' }}>
                     <ResponsiveContainer>
-                      <LineChart data={lineData} margin={{ top: 10, right: 20, left: -20, bottom: 0 }}>
+                      <LineChart data={lineData} margin={{ top: 10, right: hasReadingLines ? 0 : 20, left: -20, bottom: 0 }}>
                         <CartesianGrid strokeDasharray="3 3" stroke={gridColor} vertical={false} />
                         <XAxis dataKey="ts" type="number" scale="time" domain={['dataMin', 'dataMax']} tickFormatter={fmtAxisTime} minTickGap={40} stroke={axisColor} tick={{fontSize: 12}} />
-                        <YAxis stroke={axisColor} tick={{fontSize: 12}} />
-                        <Tooltip labelFormatter={fmtFullTime} formatter={(v, n) => [`${v} ${(POLLUTANT_META[n === 'O3' ? 'OZONE' : n] || {}).unit || ''}`.trim(), n]} contentStyle={{ backgroundColor: tooltipBg, borderColor: tooltipBorder, color: tooltipText }} />
+                        <YAxis yAxisId="left" stroke={axisColor} tick={{fontSize: 12}} />
+                        {hasReadingLines && <YAxis yAxisId="right" orientation="right" stroke={axisColor} tick={{fontSize: 12}} />}
+                        <Tooltip labelFormatter={fmtFullTime} formatter={(v, n, e) => [`${v} ${((READING_META[e?.dataKey] || POLLUTANT_META[e?.dataKey]) || {}).unit || ''}`.trim(), n]} contentStyle={{ backgroundColor: tooltipBg, borderColor: tooltipBorder, color: tooltipText }} />
                         <Legend wrapperStyle={{ paddingTop: '15px' }} />
                         
-                        {activePollutantKeys.map((key, index) => (
-                          <Line key={key} type="monotone" dataKey={key} name={key === 'OZONE' ? 'O3' : key} stroke={colors[index % colors.length]} strokeWidth={lineData.length > 200 ? 2 : 3} dot={lineData.length > 80 ? false : {r: 3, fill: 'var(--bg-main)', strokeWidth: 2}} isAnimationActive={false} connectNulls={false} />
+                        {trendKeys.map((key, index) => (
+                          <Line key={key} type="monotone" dataKey={key} name={trendLabel(key)} yAxisId={key in READING_META ? 'right' : 'left'} strokeDasharray={key in READING_META ? '6 4' : undefined} stroke={trendColor(key, index)} strokeWidth={lineData.length > 200 ? 2 : 3} dot={lineData.length > 80 ? false : {r: 3, fill: 'var(--bg-main)', strokeWidth: 2}} isAnimationActive={false} connectNulls={false} />
                         ))}
                       </LineChart>
                     </ResponsiveContainer>
