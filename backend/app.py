@@ -354,7 +354,7 @@ def request_cpcb(offset, limit):
     try:
         resp = requests.get(
             f"https://api.data.gov.in/resource/{RESOURCE_ID}",
-            params={"api-key": "579b464db66ec23bdd0000014e600d4615a24c417324fa0c9c356c92", "format": "json", "limit": limit, "offset": offset},
+            params={"api-key": GOV_API_KEY, "format": "json", "limit": limit, "offset": offset},
             headers=CPCB_HEADERS, timeout=45,
         )
     except requests.RequestException as e:
