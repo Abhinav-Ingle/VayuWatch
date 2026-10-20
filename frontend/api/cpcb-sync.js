@@ -46,8 +46,9 @@ async function fetchJson(url, options, timeoutMs, what, tries) {
       if (res.status !== 200) throw new Error(`${what}: HTTP ${res.status} ${body.slice(0, 150)}`);
       return JSON.parse(body);
     } catch (e) {
+      const why = e.cause ? (e.cause.code || e.cause.message || String(e.cause)) : '';
       lastErr = new Error(e.name === 'AbortError' ? `${what}: timed out after ${timeoutMs / 1000}s`
-        : (e.message.startsWith(`${what}:`) ? e.message : `${what}: ${e.message}`));
+        : (e.message.startsWith(`${what}:`) ? e.message : `${what}: ${e.message}${why ? ` (${why})` : ''}`));
       if (attempt < tries) await sleep(RETRY_WAIT_MS * attempt);
     } finally {
       clearTimeout(timer);
@@ -80,6 +81,7 @@ async function downloadRecords() {
 
 module.exports = async (req, res) => {
   const started = Date.now();
+  const region = process.env.VERCEL_REGION || 'unknown';
   try {
     const sent = req.headers['x-token'] || (req.query && req.query.token) || '';
     if (!process.env.REFRESH_TOKEN || !sameSecret(sent, process.env.REFRESH_TOKEN)) {
@@ -100,10 +102,10 @@ module.exports = async (req, res) => {
       45000, 'backend', 2);
 
     return res.status(200).json({
-      status: 'ok', downloaded: records.length, total, seconds: Math.round((Date.now() - started) / 100) / 10, backend,
+      status: 'ok', region, downloaded: records.length, total, seconds: Math.round((Date.now() - started) / 100) / 10, backend,
     });
   } catch (e) {
-    return res.status(502).json({ status: 'error', message: redact(e.message).slice(0, 300),
+    return res.status(502).json({ status: 'error', region, message: redact(e.message).slice(0, 300),
                                   seconds: Math.round((Date.now() - started) / 100) / 10 });
   }
 };
