@@ -1,4 +1,3 @@
-
 // import React, { useState, useEffect, useRef } from 'react';
 // import axios from 'axios';
 // import Select, { components } from 'react-select';
@@ -26,18 +25,37 @@
 // const POLLUTANT_ORDER = ['PM2.5', 'PM10', 'NO2', 'SO2', 'CO', 'OZONE', 'NH3'];
 
 // // Export columns hold the ACTUAL measured values (r.raw), never the calculated index (only AQI itself is an index).
+// // kind 'int' = whole number (AQI);  'v2' = always exactly 2 decimals (11.3 -> 11.30).
 // const EXPORT_COLUMNS = [
-//   { csv: 'AQI', pdf: 'AQI', get: r => r.AQI },
-//   { csv: 'PM2.5 (µg/m³)', pdf: 'PM2.5 µg/m³', get: r => r.raw?.['PM2.5'] },
-//   { csv: 'PM10 (µg/m³)', pdf: 'PM10 µg/m³', get: r => r.raw?.PM10 },
-//   { csv: 'NO2 (µg/m³)', pdf: 'NO2 µg/m³', get: r => r.raw?.NO2 },
-//   { csv: 'SO2 (µg/m³)', pdf: 'SO2 µg/m³', get: r => r.raw?.SO2 },
-//   { csv: 'CO (mg/m³)', pdf: 'CO mg/m³', get: r => r.raw?.CO },
-//   { csv: 'O3 (µg/m³)', pdf: 'O3 µg/m³', get: r => r.raw?.OZONE },
-//   { csv: 'NH3 (µg/m³)', pdf: 'NH3 µg/m³', get: r => r.raw?.NH3 },
-//   { csv: 'Temperature (°C)', pdf: 'Temp °C', get: r => r.TEMPERATURE },
-//   { csv: 'Humidity (%)', pdf: 'Hum %', get: r => r.HUMIDITY },
+//   { csv: 'AQI', pdf: 'AQI', kind: 'int', get: r => r.AQI },
+//   { csv: 'PM2.5 (µg/m³)', pdf: 'PM2.5 µg/m³', kind: 'v2', get: r => r.raw?.['PM2.5'] },
+//   { csv: 'PM10 (µg/m³)', pdf: 'PM10 µg/m³', kind: 'v2', get: r => r.raw?.PM10 },
+//   { csv: 'NO2 (µg/m³)', pdf: 'NO2 µg/m³', kind: 'v2', get: r => r.raw?.NO2 },
+//   { csv: 'SO2 (µg/m³)', pdf: 'SO2 µg/m³', kind: 'v2', get: r => r.raw?.SO2 },
+//   { csv: 'CO (mg/m³)', pdf: 'CO mg/m³', kind: 'v2', get: r => r.raw?.CO },
+//   { csv: 'O3 (µg/m³)', pdf: 'O3 µg/m³', kind: 'v2', get: r => r.raw?.OZONE },
+//   { csv: 'NH3 (µg/m³)', pdf: 'NH3 µg/m³', kind: 'v2', get: r => r.raw?.NH3 },
+//   { csv: 'Temperature (°C)', pdf: 'Temp °C', kind: 'v2', get: r => r.TEMPERATURE },
+//   { csv: 'Humidity (%)', pdf: 'Hum %', kind: 'v2', get: r => r.HUMIDITY },
 // ];
+
+// const isNum = (v) => v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v));
+
+// // One cell of a measured-value column: exactly 2 decimals, or `empty` when there is no value.
+// const fmtValue = (col, row, empty) => {
+//   const v = col.get(row);
+//   if (!isNum(v)) return empty;
+//   return col.kind === 'int' ? String(Math.round(Number(v))) : Number(v).toFixed(2);
+// };
+
+// // Coordinates are NOT rounded to 2 decimals: every stored digit is kept, and short values are padded to
+// // at least 6 decimals so the column lines up (73.002893, 23.035800).
+// const fmtCoord = (v, empty) => {
+//   if (!isNum(v)) return empty;
+//   const n = Number(v);
+//   const decimals = (String(n).split('.')[1] || '').length;
+//   return decimals >= 6 ? String(n) : n.toFixed(6);
+// };
 
 // // Evenly pick at most `max` items (always keeps the first and last) - for the small sparklines/bars.
 // const thin = (arr, max) => {
@@ -479,11 +497,17 @@
 //       // Columns with no data at all (e.g. NO2 for a sensor that has none) are left out.
 //       const columns = EXPORT_COLUMNS.filter(c => exportData.some(row => c.get(row) !== undefined && c.get(row) !== null));
 //       const timeOf = (row) => row.timestamp || row.time;
+//       // A row's own logged position (moving / GPS sensors); stations that do not log one (CPCB) use their fixed location.
+//       const latOf = (row) => (isNum(row.lat) ? row.lat : mapLat);
+//       const lonOf = (row) => (isNum(row.lon) ? row.lon : mapLon);
 //       const fileBase = `VayuWatch_${stationName?.replace(/\s+/g, '_')}_${rangeStart}_to_${rangeEnd}`;
 
 //       if (exportFormat === 'csv') {
-//         const headers = ['Date & Time (IST)', ...columns.map(c => c.csv)];
-//         const csvRows = exportData.map(row => [timeOf(row), ...columns.map(c => c.get(row) ?? 'NA')].join(','));
+//         const headers = ['Date & Time (IST)', 'Latitude', 'Longitude', ...columns.map(c => c.csv)];
+//         const csvRows = exportData.map(row => [
+//           timeOf(row), fmtCoord(latOf(row), 'NA'), fmtCoord(lonOf(row), 'NA'),
+//           ...columns.map(c => fmtValue(c, row, 'NA')),
+//         ].join(','));
 //         const csvContent = '\uFEFF' + [headers.join(','), ...csvRows].join('\n');   // BOM so Excel reads µ and ° correctly
 //         const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
 //         const url = URL.createObjectURL(blob);
@@ -503,14 +527,18 @@
 //         doc.text(`Station: ${stationName}`, 14, 30);
 //         doc.text(`Range: ${rangeStart} to ${rangeEnd}`, 14, 37);
 //         doc.setFontSize(9);
-//         doc.text("Values are actual measurements (pollutants in ug/m3, CO in mg/m3); AQI is the calculated Indian NAQI.", 14, 43);
+//         doc.text("Values are actual measurements to 2 decimals (pollutants in ug/m3, CO in mg/m3); AQI is the calculated Indian NAQI. Latitude/Longitude in decimal degrees.", 14, 43);
 
-//         const tableRows = exportData.map(row => [timeOf(row), ...columns.map(c => c.get(row) ?? "-")]);
+//         const tableRows = exportData.map(row => [
+//           timeOf(row), fmtCoord(latOf(row), "-"), fmtCoord(lonOf(row), "-"),
+//           ...columns.map(c => fmtValue(c, row, "-")),
+//         ]);
 
 //         autoTable(doc, {
-//           head: [['Date & Time (IST)', ...columns.map(c => c.pdf)]], body: tableRows, startY: 48, theme: 'striped',
-//           styles: { fontSize: 8, halign: 'center', cellPadding: 2 },
-//           headStyles: { fillColor: [59, 130, 246], textColor: 255 }
+//           head: [['Date & Time (IST)', 'Latitude', 'Longitude', ...columns.map(c => c.pdf)]], body: tableRows, startY: 48, theme: 'striped',
+//           styles: { fontSize: 7, halign: 'center', cellPadding: 1.5 },
+//           headStyles: { fillColor: [59, 130, 246], textColor: 255 },
+//           columnStyles: { 0: { cellWidth: 30 }, 1: { cellWidth: 21 }, 2: { cellWidth: 21 } }
 //         });
 
 //         doc.save(`${fileBase}.pdf`);
@@ -1167,8 +1195,6 @@
 
 
 
-
-
 import React, { useState, useEffect, useRef } from 'react';
 import axios from 'axios';
 import Select, { components } from 'react-select';
@@ -1255,6 +1281,9 @@ const withGaps = (rows) => {
   return out;
 };
 const fmtAxisTime = (ts) => new Date(ts).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false });
+const fmtAxisDateTime = (ts) => new Date(ts).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
+const todayIST = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });   // YYYY-MM-DD
+const shiftDate = (ymd, days) => { const d = new Date(`${ymd}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + days); return d.toISOString().slice(0, 10); };
 const fmtFullTime = (ts) => new Date(ts).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
 
 // Fix Leaflet icons
@@ -1568,6 +1597,15 @@ function App() {
   const [availableDates, setAvailableDates] = useState([]);
   const [pickingDate, setPickingDate] = useState(null); 
   const [calendarMonth, setCalendarMonth] = useState(new Date());
+  // Custom date range for the trend chart (separate from the download dialog)
+  const [customRange, setCustomRange] = useState(null);            // applied: { start, end } as YYYY-MM-DD (IST)
+  const [showCustomModal, setShowCustomModal] = useState(false);
+  const [draftStart, setDraftStart] = useState(null);
+  const [draftEnd, setDraftEnd] = useState(null);
+  const [customPicking, setCustomPicking] = useState(null);        // 'start' | 'end' | null
+  const [customMonth, setCustomMonth] = useState(new Date());
+  const [trendMeta, setTrendMeta] = useState(null);                // { readings, bucketed, bucket_seconds } for custom ranges
+  const [trendError, setTrendError] = useState(null);
   const [rangeStart, setRangeStart] = useState(null);
   const [rangeEnd, setRangeEnd] = useState(null);
   const [isDownloading, setIsDownloading] = useState(false);
@@ -1632,20 +1670,31 @@ function App() {
     return () => { cancelled = true; clearInterval(refreshTimer); };
   }, [selectedUid]);
 
-  // Chart history: re-fetched when the station OR the 6h/12h/24h range changes.
-  // The server returns the real last-N-hours (averaged into buckets), whatever the logging frequency.
+  // Chart history: re-fetched when the station OR the range (6h / 12h / 24h / custom dates) changes.
+  // 6h/12h/24h: every reading of the last N hours. Custom: every reading between the two dates (the server
+  // averages them into ~4000 points only when a range holds more than 5000 readings).
   useEffect(() => {
     if (!selectedUid) return;
+    if (timeRange === 'custom' && !customRange) return;
     let cancelled = false;
+    const isCustom = timeRange === 'custom';
+    const url = isCustom
+      ? `${API}/api/station/${selectedUid}/history?start=${customRange.start}&end=${customRange.end}&trend=1`
+      : `${API}/api/station/${selectedUid}/history?hours=${timeRange}`;
     const loadHistory = () => {
-      axios.get(`${API}/api/station/${selectedUid}/history?hours=${timeRange}`)
-        .then(res => { if (!cancelled && res.data.status === "success") setHistoryData(res.data.data); })
-        .catch(() => {});
+      axios.get(url)
+        .then(res => {
+          if (cancelled || res.data.status !== "success") return;
+          setHistoryData(res.data.data); setTrendMeta(res.data.meta || null); setTrendError(null);
+        })
+        .catch(err => { if (!cancelled && isCustom) setTrendError(err.response?.data?.message || "Could not load this date range."); });
     };
     loadHistory();
-    const t = setInterval(loadHistory, REFRESH_MS);
-    return () => { cancelled = true; clearInterval(t); };
-  }, [selectedUid, timeRange]);
+    // A past range never changes, so only poll when the range still includes today (or is a "last N hours" view).
+    const live = !isCustom || customRange.end >= todayIST();
+    const t = live ? setInterval(loadHistory, REFRESH_MS) : null;
+    return () => { cancelled = true; if (t) clearInterval(t); };
+  }, [selectedUid, timeRange, customRange]);
 
   const handleExecuteDownload = async () => {
     if (!rangeStart || !rangeEnd) {
@@ -1726,45 +1775,81 @@ function App() {
     setIsDownloading(false);
   };
 
-  const renderModalCalendar = () => {
-    const year = calendarMonth.getFullYear();
-    const month = calendarMonth.getMonth();
-    const firstDayIndex = new Date(year, month, 1).getDay();
-    const totalDays = new Date(year, month + 1, 0).getDate();
+  // Calendar cells for a month. Days that have data for this station are green.
+  const buildCalendarCells = (month, startVal, endVal, onPickDate) => {
+    const year = month.getFullYear();
+    const m = month.getMonth();
+    const firstDayIndex = new Date(year, m, 1).getDay();
+    const totalDays = new Date(year, m + 1, 0).getDate();
     const cells = [];
-    
-    for (let i = 0; i < firstDayIndex; i++) { 
-      cells.push(<div key={`empty-${i}`} className="calendar-day-cell" style={{visibility: 'hidden'}} />); 
+    for (let i = 0; i < firstDayIndex; i++) {
+      cells.push(<div key={`empty-${i}`} className="calendar-day-cell" style={{visibility: 'hidden'}} />);
     }
-    
     for (let day = 1; day <= totalDays; day++) {
-      const dateString = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+      const dateString = `${year}-${String(m + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
       const hasData = availableDates.includes(dateString);
-      const isSelected = (pickingDate === 'start' && rangeStart === dateString) || 
-                         (pickingDate === 'end' && rangeEnd === dateString) ||
-                         (rangeStart === dateString) || (rangeEnd === dateString);
-      
+      const isSelected = startVal === dateString || endVal === dateString;
       cells.push(
         <button
           key={day}
           className={`calendar-day-cell ${hasData ? 'calendar-day-has-data' : ''} ${isSelected ? 'calendar-day-selected' : ''}`}
-          onClick={() => {
-            if (pickingDate === 'start') {
-              setRangeStart(dateString); setPickingDate(null);
-            } else if (pickingDate === 'end') {
-              if (rangeStart && new Date(dateString) < new Date(rangeStart)) {
-                alert("End date cannot be before start date!");
-              } else {
-                setRangeEnd(dateString); setPickingDate(null);
-              }
-            }
-          }}
+          onClick={() => onPickDate(dateString)}
         >
           {day}
         </button>
       );
     }
     return cells;
+  };
+
+  const renderModalCalendar = () => buildCalendarCells(calendarMonth, rangeStart, rangeEnd, (dateString) => {
+    if (pickingDate === 'start') {
+      setRangeStart(dateString); setPickingDate(null);
+    } else if (pickingDate === 'end') {
+      if (rangeStart && new Date(dateString) < new Date(rangeStart)) {
+        alert("End date cannot be before start date!");
+      } else {
+        setRangeEnd(dateString); setPickingDate(null);
+      }
+    }
+  });
+
+  const renderCustomCalendar = () => buildCalendarCells(customMonth, draftStart, draftEnd, (dateString) => {
+    if (customPicking === 'start') {
+      setDraftStart(dateString);
+      if (draftEnd && dateString > draftEnd) setDraftEnd(null);      // the old end date no longer fits
+      setCustomPicking(null);
+    } else if (customPicking === 'end') {
+      if (draftStart && dateString < draftStart) {
+        alert("End date cannot be before start date!");
+      } else {
+        setDraftEnd(dateString); setCustomPicking(null);
+      }
+    }
+  });
+
+  const openCustomRange = () => {
+    if (customRange) {
+      setDraftStart(customRange.start); setDraftEnd(customRange.end);
+      setCustomMonth(new Date(`${customRange.end}T00:00:00`));
+    } else {
+      // suggest the 7 days ending with this station's newest day of data
+      const last = availableDates.length ? availableDates[availableDates.length - 1] : todayIST();
+      const first = availableDates.length ? availableDates[0] : shiftDate(last, -6);
+      const suggestedStart = shiftDate(last, -6) < first ? first : shiftDate(last, -6);
+      setDraftStart(suggestedStart); setDraftEnd(last);
+      setCustomMonth(new Date(`${last}T00:00:00`));
+    }
+    setCustomPicking(null);
+    setShowCustomModal(true);
+  };
+
+  const applyCustomRange = () => {
+    if (!draftStart || !draftEnd) return;
+    setTrendError(null); setTrendMeta(null);
+    setCustomRange({ start: draftStart, end: draftEnd });
+    setTimeRange('custom');
+    setShowCustomModal(false); setCustomPicking(null);
   };
 
   const handleLocateMe = () => {
@@ -1831,7 +1916,7 @@ function App() {
   const aqi = stationDetails?.current_aqi || selectedMapData.current_aqi;
   const stationName = stationDetails?.site_id || selectedMapData.site_id;
   const labelFor = (site) => (site.uid === selectedUid && stationDetails?.site_id) ? stationDetails.site_id : site.site_id;
-  const searchOptions = mapStations.map(site => ({ value: site.uid, label: labelFor(site), search: `${labelFor(site)} ${site.search || ''}` }));
+  const searchOptions = mapStations.filter(site => !(/^\d+$/.test(String(site.site_id)) && !Number.isFinite(site.lat))).map(site => ({ value: site.uid, label: labelFor(site), search: `${labelFor(site)} ${site.search || ''}` }));
   const selectedOption = searchOptions.find(o => o.value === selectedUid) || null;
   const stationTimestamp = stationDetails?.last_update || "Fetching..."; 
   const colors = ['#a855f7', '#3b82f6', '#14b8a6', '#f43f5e', '#f59e0b', '#ec4899', '#84cc16'];
@@ -1865,7 +1950,7 @@ function App() {
   const status = getNaqiStatus(aqi);
 
   let comprehensiveData = historyData.length > 0 ? historyData : [];
-  if (historyData.length === 0 && stationDetails) {
+  if (historyData.length === 0 && stationDetails && timeRange !== 'custom') {
       const singlePoint = { time: 'Now', ts: Date.now(), AQI: aqi, raw: stationDetails?.raw_values || {} };
       Object.keys(pollutants).forEach(k => { singlePoint[k] = pollutants[k] === "NA" ? 0 : pollutants[k]; });
       comprehensiveData = [singlePoint];
@@ -1881,6 +1966,9 @@ function App() {
   }));
   // Every parameter that has data in this window gets a line. A pollutant that is 0 in every row means
   // "not measured" (e.g. gases on a PM-only sensor) and is skipped.
+  // Ranges longer than about a day need the date on the time axis, not just the clock time.
+  const trendSpanMs = lineData.length > 1 ? lineData[lineData.length - 1].ts - lineData[0].ts : 0;
+  const axisFmt = trendSpanMs > 30 * 3600 * 1000 ? fmtAxisDateTime : fmtAxisTime;
   const trendKeys = [...POLLUTANT_ORDER, ...Object.keys(READING_META)].filter(k =>
     lineData.some(r => r[k] !== undefined && r[k] !== null && ((k in READING_META) || r[k] !== 0)));
   const hasReadingLines = trendKeys.some(k => k in READING_META);
@@ -2020,6 +2108,58 @@ function App() {
         </div>
       )}
 
+      {showCustomModal && (
+        <div className="export-modal-overlay">
+          <div className="export-modal">
+            <div className="export-modal-header">
+              <h3>📅 Custom Trend Range</h3>
+            </div>
+            <div className="export-modal-section" style={{position: 'relative'}}>
+              <label>Select Date Range</label>
+              <div className="export-date-row">
+                <button
+                  className="date-picker-btn"
+                  style={{borderColor: customPicking === 'start' ? 'var(--accent)' : 'var(--border-hover)'}}
+                  onClick={() => setCustomPicking(customPicking === 'start' ? null : 'start')}
+                >
+                  <span>Start Date</span>
+                  {draftStart || 'YYYY-MM-DD'}
+                </button>
+                <button
+                  className="date-picker-btn"
+                  style={{borderColor: customPicking === 'end' ? 'var(--accent)' : 'var(--border-hover)'}}
+                  onClick={() => setCustomPicking(customPicking === 'end' ? null : 'end')}
+                >
+                  <span>End Date</span>
+                  {draftEnd || 'YYYY-MM-DD'}
+                </button>
+              </div>
+              {customPicking && (
+                <div className="modal-calendar-popover">
+                  <div className="calendar-header">
+                    <button onClick={() => setCustomMonth(new Date(customMonth.getFullYear(), customMonth.getMonth() - 1, 1))}>◀</button>
+                    <span>{customMonth.toLocaleString('default', { month: 'long', year: 'numeric' })}</span>
+                    <button onClick={() => setCustomMonth(new Date(customMonth.getFullYear(), customMonth.getMonth() + 1, 1))}>▶</button>
+                  </div>
+                  <div className="calendar-days-grid">
+                    {['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].map(d => (<div key={d} className="calendar-day-label">{d}</div>))}
+                    {renderCustomCalendar()}
+                  </div>
+                  <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '10px', textAlign: 'center' }}>
+                    Select <b>{customPicking === 'start' ? 'Start Date' : 'End Date'}</b> (green days have data)
+                  </div>
+                </div>
+              )}
+              <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>The trend shows every reading from the start of the first day to the end of the last day (IST). Up to one year.</div>
+            </div>
+            <div className="export-actions">
+              <button className="btn-cancel" onClick={() => { setShowCustomModal(false); setCustomPicking(null); }}>Cancel</button>
+              <button className="btn-download" onClick={applyCustomRange} disabled={!draftStart || !draftEnd}>Show Trend</button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <div className="sidebar"><div style={{ cursor: 'pointer', transition: 'transform 0.2s' }}><img src={logo} alt="VayuWatch Logo" style={{ width: '46px', height: '46px' }} /></div></div>
       <div className="main-content">
         <header className="header">
@@ -2068,7 +2208,7 @@ function App() {
 
                 <div className="panel">
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '15px', flexWrap: 'wrap', gap: '10px' }}>
-                    <h3 style={{ margin: 0 }}>Comprehensive Pollutant Trend <span style={{ fontSize: '12px', fontWeight: 400, color: 'var(--text-muted)' }}>({historyData.length} readings)</span></h3>
+                    <h3 style={{ margin: 0 }}>Comprehensive Pollutant Trend <span style={{ fontSize: '12px', fontWeight: 400, color: 'var(--text-muted)' }}>({trendMeta && trendMeta.bucketed ? `${trendMeta.readings} readings, averaged into ${historyData.length} points` : `${historyData.length} readings`})</span></h3>
                     
                     <div style={{ display: 'flex', gap: '15px', alignItems: 'center' }}>
                       <button 
@@ -2094,16 +2234,39 @@ function App() {
                             {hours}h
                           </button>
                         ))}
+                        <button
+                          onClick={openCustomRange}
+                          title="Choose your own dates"
+                          style={{
+                            background: timeRange === 'custom' ? 'var(--accent)' : 'transparent',
+                            color: timeRange === 'custom' ? '#fff' : 'var(--text-muted)',
+                            border: 'none', padding: '4px 12px', borderRadius: '6px', fontSize: '12px', fontWeight: '600', cursor: 'pointer'
+                          }}
+                        >
+                          📅 Custom
+                        </button>
                       </div>
                     </div>
                   </div>
 
                   <div style={{ fontSize: '12px', color: 'var(--text-muted)', margin: '-5px 0 10px' }}>{hasReadingLines ? 'Actual measured values. Pollutants in µg/m³ (CO in mg/m³) on the left axis; temperature (°C) and humidity (%) on the right axis.' : 'Actual measured values in µg/m³ (CO in mg/m³)'}</div>
+                  {timeRange === 'custom' && customRange && (
+                    <div style={{ fontSize: '12px', color: 'var(--text-muted)', margin: '0 0 10px' }}>
+                      📅 Showing {customRange.start} to {customRange.end} (IST).
+                      {trendMeta && trendMeta.bucketed ? ` Long range: readings are averaged over about ${Math.max(1, Math.round(trendMeta.bucket_seconds / 60))}-minute periods so the chart stays readable.` : ''}
+                    </div>
+                  )}
+                  {timeRange === 'custom' && trendError && (
+                    <div style={{ fontSize: '13px', color: '#ef4444', margin: '0 0 10px' }}>{trendError}</div>
+                  )}
+                  {timeRange === 'custom' && !trendError && customRange && historyData.length === 0 && (
+                    <div style={{ fontSize: '13px', color: 'var(--text-muted)', margin: '0 0 10px' }}>No readings for this station between these dates. Days with data are green in the date picker.</div>
+                  )}
                   <div style={{ height: '300px', width: '100%' }}>
                     <ResponsiveContainer>
                       <LineChart data={lineData} margin={{ top: 10, right: hasReadingLines ? 0 : 20, left: -20, bottom: 0 }}>
                         <CartesianGrid strokeDasharray="3 3" stroke={gridColor} vertical={false} />
-                        <XAxis dataKey="ts" type="number" scale="time" domain={['dataMin', 'dataMax']} tickFormatter={fmtAxisTime} minTickGap={40} stroke={axisColor} tick={{fontSize: 12}} />
+                        <XAxis dataKey="ts" type="number" scale="time" domain={['dataMin', 'dataMax']} tickFormatter={axisFmt} minTickGap={50} stroke={axisColor} tick={{fontSize: 12}} />
                         <YAxis yAxisId="left" stroke={axisColor} tick={{fontSize: 12}} />
                         {hasReadingLines && <YAxis yAxisId="right" orientation="right" stroke={axisColor} tick={{fontSize: 12}} />}
                         <Tooltip labelFormatter={fmtFullTime} formatter={(v, n, e) => [`${v} ${((READING_META[e?.dataKey] || POLLUTANT_META[e?.dataKey]) || {}).unit || ''}`.trim(), n]} contentStyle={{ backgroundColor: tooltipBg, borderColor: tooltipBorder, color: tooltipText }} />
@@ -2204,7 +2367,7 @@ function App() {
                 </div>
 
                 <div className="panel">
-                  <h3><span>{specificChartTitle} Trend ({timeRange}h)</span><span style={{color: activeReadingMeta ? 'var(--text-main)' : getNaqiStatus(specificChartValue).bg, fontSize: '14px', float: 'right'}}>{specificChartValue} {activeReadingMeta ? activeReadingMeta.unit : (isAqiChart ? '' : 'Index')}</span></h3>
+                  <h3><span>{specificChartTitle} Trend ({timeRange === 'custom' && customRange ? `${customRange.start} to ${customRange.end}` : `${timeRange}h`})</span><span style={{color: activeReadingMeta ? 'var(--text-main)' : getNaqiStatus(specificChartValue).bg, fontSize: '14px', float: 'right'}}>{specificChartValue} {activeReadingMeta ? activeReadingMeta.unit : (isAqiChart ? '' : 'Index')}</span></h3>
                   <div style={{ height: '180px', width: '100%', marginTop: '15px' }}>
                     <ResponsiveContainer>
                       <BarChart data={specificBarHistory} margin={{ top: 5, right: 0, left: -30, bottom: 0 }}>
