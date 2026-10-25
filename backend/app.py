@@ -1,4 +1,3 @@
-
 # import os
 # import re
 # import gzip
@@ -15,7 +14,7 @@
 # from flask import Flask, request, jsonify
 # from flask_cors import CORS
 # from flask_sqlalchemy import SQLAlchemy
-# from sqlalchemy import func, and_, text, inspect as sa_inspect
+# from sqlalchemy import func, and_, text, cast, Integer, extract, inspect as sa_inspect
 # from apscheduler.schedulers.background import BackgroundScheduler
 # import requests
 
@@ -60,6 +59,7 @@
 # GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
 # REFRESH_TOKEN = os.environ.get("REFRESH_TOKEN", "")
 # SENSOR_API_KEY = os.environ.get("SENSOR_API_KEY", "")            # pipeline 1: your own sensors POST with this key
+# SHOW_UNNAMED_STATIONS = os.environ.get("SHOW_UNNAMED_STATIONS", "0") == "1"
 # CPCB_INTERVAL_MIN = int(os.environ.get("CPCB_INTERVAL_MIN", "30"))  # pipeline 2: how often to poll CPCB
 # CPCB_PAGE_SIZE = int(os.environ.get("CPCB_PAGE_SIZE", "1000"))
 
@@ -857,6 +857,11 @@
 #             if aqi is None:
 #                 continue
 #             m = meta.get(row.station_uid)
+#             # Old readings whose station was never registered (e.g. the numeric IDs 10112, 10113 ...) have no
+#             # name or location, so they would only clutter the search box. Registered stations and your own
+#             # sensors are always listed. Set SHOW_UNNAMED_STATIONS=1 to list everything again.
+#             if m is None and row.station_uid not in CUSTOM_STATIONS and not SHOW_UNNAMED_STATIONS:
+#                 continue
 #             lat, lon = position_for(m, row, logged_pos.get(row.station_uid))
 #             label = display_name(row.station_uid, m)
 #             sites.append({
@@ -961,6 +966,30 @@
 #     return item
 
 
+# TREND_RAW_LIMIT = 5000      # up to this many readings are returned exactly as logged
+# TREND_MAX_POINTS = 4000     # above that they are averaged into about this many time buckets
+
+
+# def trend_rows_between(uid, start_dt, end_dt):
+#     """Readings for the trend chart between two moments. Returns (rows, meta)."""
+#     flt = [AirQualityLog.station_uid == uid, AirQualityLog.timestamp.isnot(None),
+#            AirQualityLog.timestamp >= start_dt, AirQualityLog.timestamp < end_dt]
+#     n = db.session.query(func.count(AirQualityLog.station_uid)).filter(*flt).scalar() or 0
+#     if n <= TREND_RAW_LIMIT:
+#         rows = AirQualityLog.query.filter(*flt).order_by(AirQualityLog.timestamp.asc()).all()
+#         return rows, {"readings": n, "bucketed": False, "bucket_seconds": None}
+
+#     span = max(60, int((end_dt - start_dt).total_seconds()))
+#     bucket = max(60, -(-span // TREND_MAX_POINTS))          # ceiling division
+#     cols = list(COLUMN_FOR.values()) + [k for k in ("lat", "lon", "temperature", "humidity") if hasattr(AirQualityLog, k)]
+#     cols = [c for c in dict.fromkeys(cols) if hasattr(AirQualityLog, c)]
+#     key = cast(extract("epoch", AirQualityLog.timestamp) / bucket, Integer)
+#     q = db.session.query(func.max(AirQualityLog.timestamp).label("timestamp"),
+#                          *[func.avg(getattr(AirQualityLog, c)).label(c) for c in cols]) \
+#         .filter(*flt).group_by(key).order_by(func.max(AirQualityLog.timestamp))
+#     return q.all(), {"readings": n, "bucketed": True, "bucket_seconds": bucket}
+
+
 # @app.route("/api/station/<uid>/history", methods=["GET"])
 # def get_station_history(uid):
 #     """
@@ -973,12 +1002,20 @@
 #     start, end = request.args.get("start"), request.args.get("end")
 #     hours = request.args.get("hours", type=float)
 
+#     meta = None
 #     try:
 #         if start and end:
 #             start_dt = datetime.strptime(start, "%Y-%m-%d").replace(tzinfo=IST)
 #             end_dt = datetime.strptime(end, "%Y-%m-%d").replace(tzinfo=IST) + timedelta(days=1)
-#             rows = q.filter(AirQualityLog.timestamp >= start_dt, AirQualityLog.timestamp < end_dt) \
-#                     .order_by(AirQualityLog.timestamp.asc()).limit(20000).all()
+#             if end_dt <= start_dt:
+#                 return jsonify({"status": "error", "message": "The end date cannot be before the start date."}), 400
+#             if request.args.get("trend") == "1":
+#                 if (end_dt - start_dt).days > 366:
+#                     return jsonify({"status": "error", "message": "Please choose a range of up to one year."}), 400
+#                 rows, meta = trend_rows_between(uid, start_dt, end_dt)
+#             else:   # export: every raw reading
+#                 rows = q.filter(AirQualityLog.timestamp >= start_dt, AirQualityLog.timestamp < end_dt) \
+#                         .order_by(AirQualityLog.timestamp.asc()).limit(20000).all()
 #         elif hours:
 #             hours = max(1.0, min(hours, 168.0))
 #             latest = db.session.query(func.max(AirQualityLog.timestamp)) \
@@ -996,7 +1033,10 @@
 #     except ValueError:
 #         return jsonify({"status": "error", "message": "Dates must be YYYY-MM-DD."}), 400
 
-#     return jsonify({"status": "success", "data": [row_to_item(r) for r in rows]})
+#     body = {"status": "success", "data": [row_to_item(r) for r in rows]}
+#     if meta:
+#         body["meta"] = meta
+#     return jsonify(body)
 
 
 # @app.route("/api/station/<uid>/available-dates", methods=["GET"])
@@ -1074,12 +1114,6 @@
 # # ==========================================
 # if __name__ == "__main__":
 #     app.run(debug=False, port=int(os.environ.get("PORT", 5000)))
-
-
-
-
-
-
 
 
 
@@ -1970,7 +2004,8 @@ def get_all_stations():
                 "lat": lat,
                 "lon": lon,
                 "last_updated": as_utc(row.timestamp).isoformat() if row.timestamp else None,
-                "pollutants": indices,
+                "pollutants": indices,                 # calculated sub-indices (colours / categories)
+                "raw": raw_values_for_row(row),        # the ACTUAL measured values (what the map shows)
             })
         sites.sort(key=lambda s: s["site_id"] or "")
         return jsonify({"status": "success", "data": {"sites": sites}})

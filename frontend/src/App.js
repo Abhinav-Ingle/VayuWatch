@@ -84,6 +84,9 @@
 //   return out;
 // };
 // const fmtAxisTime = (ts) => new Date(ts).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false });
+// const fmtAxisDateTime = (ts) => new Date(ts).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
+// const todayIST = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });   // YYYY-MM-DD
+// const shiftDate = (ymd, days) => { const d = new Date(`${ymd}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + days); return d.toISOString().slice(0, 10); };
 // const fmtFullTime = (ts) => new Date(ts).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
 
 // // Fix Leaflet icons
@@ -397,6 +400,15 @@
 //   const [availableDates, setAvailableDates] = useState([]);
 //   const [pickingDate, setPickingDate] = useState(null); 
 //   const [calendarMonth, setCalendarMonth] = useState(new Date());
+//   // Custom date range for the trend chart (separate from the download dialog)
+//   const [customRange, setCustomRange] = useState(null);            // applied: { start, end } as YYYY-MM-DD (IST)
+//   const [showCustomModal, setShowCustomModal] = useState(false);
+//   const [draftStart, setDraftStart] = useState(null);
+//   const [draftEnd, setDraftEnd] = useState(null);
+//   const [customPicking, setCustomPicking] = useState(null);        // 'start' | 'end' | null
+//   const [customMonth, setCustomMonth] = useState(new Date());
+//   const [trendMeta, setTrendMeta] = useState(null);                // { readings, bucketed, bucket_seconds } for custom ranges
+//   const [trendError, setTrendError] = useState(null);
 //   const [rangeStart, setRangeStart] = useState(null);
 //   const [rangeEnd, setRangeEnd] = useState(null);
 //   const [isDownloading, setIsDownloading] = useState(false);
@@ -461,20 +473,31 @@
 //     return () => { cancelled = true; clearInterval(refreshTimer); };
 //   }, [selectedUid]);
 
-//   // Chart history: re-fetched when the station OR the 6h/12h/24h range changes.
-//   // The server returns the real last-N-hours (averaged into buckets), whatever the logging frequency.
+//   // Chart history: re-fetched when the station OR the range (6h / 12h / 24h / custom dates) changes.
+//   // 6h/12h/24h: every reading of the last N hours. Custom: every reading between the two dates (the server
+//   // averages them into ~4000 points only when a range holds more than 5000 readings).
 //   useEffect(() => {
 //     if (!selectedUid) return;
+//     if (timeRange === 'custom' && !customRange) return;
 //     let cancelled = false;
+//     const isCustom = timeRange === 'custom';
+//     const url = isCustom
+//       ? `${API}/api/station/${selectedUid}/history?start=${customRange.start}&end=${customRange.end}&trend=1`
+//       : `${API}/api/station/${selectedUid}/history?hours=${timeRange}`;
 //     const loadHistory = () => {
-//       axios.get(`${API}/api/station/${selectedUid}/history?hours=${timeRange}`)
-//         .then(res => { if (!cancelled && res.data.status === "success") setHistoryData(res.data.data); })
-//         .catch(() => {});
+//       axios.get(url)
+//         .then(res => {
+//           if (cancelled || res.data.status !== "success") return;
+//           setHistoryData(res.data.data); setTrendMeta(res.data.meta || null); setTrendError(null);
+//         })
+//         .catch(err => { if (!cancelled && isCustom) setTrendError(err.response?.data?.message || "Could not load this date range."); });
 //     };
 //     loadHistory();
-//     const t = setInterval(loadHistory, REFRESH_MS);
-//     return () => { cancelled = true; clearInterval(t); };
-//   }, [selectedUid, timeRange]);
+//     // A past range never changes, so only poll when the range still includes today (or is a "last N hours" view).
+//     const live = !isCustom || customRange.end >= todayIST();
+//     const t = live ? setInterval(loadHistory, REFRESH_MS) : null;
+//     return () => { cancelled = true; if (t) clearInterval(t); };
+//   }, [selectedUid, timeRange, customRange]);
 
 //   const handleExecuteDownload = async () => {
 //     if (!rangeStart || !rangeEnd) {
@@ -555,45 +578,81 @@
 //     setIsDownloading(false);
 //   };
 
-//   const renderModalCalendar = () => {
-//     const year = calendarMonth.getFullYear();
-//     const month = calendarMonth.getMonth();
-//     const firstDayIndex = new Date(year, month, 1).getDay();
-//     const totalDays = new Date(year, month + 1, 0).getDate();
+//   // Calendar cells for a month. Days that have data for this station are green.
+//   const buildCalendarCells = (month, startVal, endVal, onPickDate) => {
+//     const year = month.getFullYear();
+//     const m = month.getMonth();
+//     const firstDayIndex = new Date(year, m, 1).getDay();
+//     const totalDays = new Date(year, m + 1, 0).getDate();
 //     const cells = [];
-    
-//     for (let i = 0; i < firstDayIndex; i++) { 
-//       cells.push(<div key={`empty-${i}`} className="calendar-day-cell" style={{visibility: 'hidden'}} />); 
+//     for (let i = 0; i < firstDayIndex; i++) {
+//       cells.push(<div key={`empty-${i}`} className="calendar-day-cell" style={{visibility: 'hidden'}} />);
 //     }
-    
 //     for (let day = 1; day <= totalDays; day++) {
-//       const dateString = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+//       const dateString = `${year}-${String(m + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 //       const hasData = availableDates.includes(dateString);
-//       const isSelected = (pickingDate === 'start' && rangeStart === dateString) || 
-//                          (pickingDate === 'end' && rangeEnd === dateString) ||
-//                          (rangeStart === dateString) || (rangeEnd === dateString);
-      
+//       const isSelected = startVal === dateString || endVal === dateString;
 //       cells.push(
 //         <button
 //           key={day}
 //           className={`calendar-day-cell ${hasData ? 'calendar-day-has-data' : ''} ${isSelected ? 'calendar-day-selected' : ''}`}
-//           onClick={() => {
-//             if (pickingDate === 'start') {
-//               setRangeStart(dateString); setPickingDate(null);
-//             } else if (pickingDate === 'end') {
-//               if (rangeStart && new Date(dateString) < new Date(rangeStart)) {
-//                 alert("End date cannot be before start date!");
-//               } else {
-//                 setRangeEnd(dateString); setPickingDate(null);
-//               }
-//             }
-//           }}
+//           onClick={() => onPickDate(dateString)}
 //         >
 //           {day}
 //         </button>
 //       );
 //     }
 //     return cells;
+//   };
+
+//   const renderModalCalendar = () => buildCalendarCells(calendarMonth, rangeStart, rangeEnd, (dateString) => {
+//     if (pickingDate === 'start') {
+//       setRangeStart(dateString); setPickingDate(null);
+//     } else if (pickingDate === 'end') {
+//       if (rangeStart && new Date(dateString) < new Date(rangeStart)) {
+//         alert("End date cannot be before start date!");
+//       } else {
+//         setRangeEnd(dateString); setPickingDate(null);
+//       }
+//     }
+//   });
+
+//   const renderCustomCalendar = () => buildCalendarCells(customMonth, draftStart, draftEnd, (dateString) => {
+//     if (customPicking === 'start') {
+//       setDraftStart(dateString);
+//       if (draftEnd && dateString > draftEnd) setDraftEnd(null);      // the old end date no longer fits
+//       setCustomPicking(null);
+//     } else if (customPicking === 'end') {
+//       if (draftStart && dateString < draftStart) {
+//         alert("End date cannot be before start date!");
+//       } else {
+//         setDraftEnd(dateString); setCustomPicking(null);
+//       }
+//     }
+//   });
+
+//   const openCustomRange = () => {
+//     if (customRange) {
+//       setDraftStart(customRange.start); setDraftEnd(customRange.end);
+//       setCustomMonth(new Date(`${customRange.end}T00:00:00`));
+//     } else {
+//       // suggest the 7 days ending with this station's newest day of data
+//       const last = availableDates.length ? availableDates[availableDates.length - 1] : todayIST();
+//       const first = availableDates.length ? availableDates[0] : shiftDate(last, -6);
+//       const suggestedStart = shiftDate(last, -6) < first ? first : shiftDate(last, -6);
+//       setDraftStart(suggestedStart); setDraftEnd(last);
+//       setCustomMonth(new Date(`${last}T00:00:00`));
+//     }
+//     setCustomPicking(null);
+//     setShowCustomModal(true);
+//   };
+
+//   const applyCustomRange = () => {
+//     if (!draftStart || !draftEnd) return;
+//     setTrendError(null); setTrendMeta(null);
+//     setCustomRange({ start: draftStart, end: draftEnd });
+//     setTimeRange('custom');
+//     setShowCustomModal(false); setCustomPicking(null);
 //   };
 
 //   const handleLocateMe = () => {
@@ -660,7 +719,7 @@
 //   const aqi = stationDetails?.current_aqi || selectedMapData.current_aqi;
 //   const stationName = stationDetails?.site_id || selectedMapData.site_id;
 //   const labelFor = (site) => (site.uid === selectedUid && stationDetails?.site_id) ? stationDetails.site_id : site.site_id;
-//   const searchOptions = mapStations.map(site => ({ value: site.uid, label: labelFor(site), search: `${labelFor(site)} ${site.search || ''}` }));
+//   const searchOptions = mapStations.filter(site => !(/^\d+$/.test(String(site.site_id)) && !Number.isFinite(site.lat))).map(site => ({ value: site.uid, label: labelFor(site), search: `${labelFor(site)} ${site.search || ''}` }));
 //   const selectedOption = searchOptions.find(o => o.value === selectedUid) || null;
 //   const stationTimestamp = stationDetails?.last_update || "Fetching..."; 
 //   const colors = ['#a855f7', '#3b82f6', '#14b8a6', '#f43f5e', '#f59e0b', '#ec4899', '#84cc16'];
@@ -694,7 +753,7 @@
 //   const status = getNaqiStatus(aqi);
 
 //   let comprehensiveData = historyData.length > 0 ? historyData : [];
-//   if (historyData.length === 0 && stationDetails) {
+//   if (historyData.length === 0 && stationDetails && timeRange !== 'custom') {
 //       const singlePoint = { time: 'Now', ts: Date.now(), AQI: aqi, raw: stationDetails?.raw_values || {} };
 //       Object.keys(pollutants).forEach(k => { singlePoint[k] = pollutants[k] === "NA" ? 0 : pollutants[k]; });
 //       comprehensiveData = [singlePoint];
@@ -710,6 +769,9 @@
 //   }));
 //   // Every parameter that has data in this window gets a line. A pollutant that is 0 in every row means
 //   // "not measured" (e.g. gases on a PM-only sensor) and is skipped.
+//   // Ranges longer than about a day need the date on the time axis, not just the clock time.
+//   const trendSpanMs = lineData.length > 1 ? lineData[lineData.length - 1].ts - lineData[0].ts : 0;
+//   const axisFmt = trendSpanMs > 30 * 3600 * 1000 ? fmtAxisDateTime : fmtAxisTime;
 //   const trendKeys = [...POLLUTANT_ORDER, ...Object.keys(READING_META)].filter(k =>
 //     lineData.some(r => r[k] !== undefined && r[k] !== null && ((k in READING_META) || r[k] !== 0)));
 //   const hasReadingLines = trendKeys.some(k => k in READING_META);
@@ -849,6 +911,58 @@
 //         </div>
 //       )}
 
+//       {showCustomModal && (
+//         <div className="export-modal-overlay">
+//           <div className="export-modal">
+//             <div className="export-modal-header">
+//               <h3>📅 Custom Trend Range</h3>
+//             </div>
+//             <div className="export-modal-section" style={{position: 'relative'}}>
+//               <label>Select Date Range</label>
+//               <div className="export-date-row">
+//                 <button
+//                   className="date-picker-btn"
+//                   style={{borderColor: customPicking === 'start' ? 'var(--accent)' : 'var(--border-hover)'}}
+//                   onClick={() => setCustomPicking(customPicking === 'start' ? null : 'start')}
+//                 >
+//                   <span>Start Date</span>
+//                   {draftStart || 'YYYY-MM-DD'}
+//                 </button>
+//                 <button
+//                   className="date-picker-btn"
+//                   style={{borderColor: customPicking === 'end' ? 'var(--accent)' : 'var(--border-hover)'}}
+//                   onClick={() => setCustomPicking(customPicking === 'end' ? null : 'end')}
+//                 >
+//                   <span>End Date</span>
+//                   {draftEnd || 'YYYY-MM-DD'}
+//                 </button>
+//               </div>
+//               {customPicking && (
+//                 <div className="modal-calendar-popover">
+//                   <div className="calendar-header">
+//                     <button onClick={() => setCustomMonth(new Date(customMonth.getFullYear(), customMonth.getMonth() - 1, 1))}>◀</button>
+//                     <span>{customMonth.toLocaleString('default', { month: 'long', year: 'numeric' })}</span>
+//                     <button onClick={() => setCustomMonth(new Date(customMonth.getFullYear(), customMonth.getMonth() + 1, 1))}>▶</button>
+//                   </div>
+//                   <div className="calendar-days-grid">
+//                     {['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].map(d => (<div key={d} className="calendar-day-label">{d}</div>))}
+//                     {renderCustomCalendar()}
+//                   </div>
+//                   <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '10px', textAlign: 'center' }}>
+//                     Select <b>{customPicking === 'start' ? 'Start Date' : 'End Date'}</b> (green days have data)
+//                   </div>
+//                 </div>
+//               )}
+//               <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>The trend shows every reading from the start of the first day to the end of the last day (IST). Up to one year.</div>
+//             </div>
+//             <div className="export-actions">
+//               <button className="btn-cancel" onClick={() => { setShowCustomModal(false); setCustomPicking(null); }}>Cancel</button>
+//               <button className="btn-download" onClick={applyCustomRange} disabled={!draftStart || !draftEnd}>Show Trend</button>
+//             </div>
+//           </div>
+//         </div>
+//       )}
+
 //       <div className="sidebar"><div style={{ cursor: 'pointer', transition: 'transform 0.2s' }}><img src={logo} alt="VayuWatch Logo" style={{ width: '46px', height: '46px' }} /></div></div>
 //       <div className="main-content">
 //         <header className="header">
@@ -897,7 +1011,7 @@
 
 //                 <div className="panel">
 //                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '15px', flexWrap: 'wrap', gap: '10px' }}>
-//                     <h3 style={{ margin: 0 }}>Comprehensive Pollutant Trend <span style={{ fontSize: '12px', fontWeight: 400, color: 'var(--text-muted)' }}>({historyData.length} readings)</span></h3>
+//                     <h3 style={{ margin: 0 }}>Comprehensive Pollutant Trend <span style={{ fontSize: '12px', fontWeight: 400, color: 'var(--text-muted)' }}>({trendMeta && trendMeta.bucketed ? `${trendMeta.readings} readings, averaged into ${historyData.length} points` : `${historyData.length} readings`})</span></h3>
                     
 //                     <div style={{ display: 'flex', gap: '15px', alignItems: 'center' }}>
 //                       <button 
@@ -923,16 +1037,39 @@
 //                             {hours}h
 //                           </button>
 //                         ))}
+//                         <button
+//                           onClick={openCustomRange}
+//                           title="Choose your own dates"
+//                           style={{
+//                             background: timeRange === 'custom' ? 'var(--accent)' : 'transparent',
+//                             color: timeRange === 'custom' ? '#fff' : 'var(--text-muted)',
+//                             border: 'none', padding: '4px 12px', borderRadius: '6px', fontSize: '12px', fontWeight: '600', cursor: 'pointer'
+//                           }}
+//                         >
+//                           📅 Custom
+//                         </button>
 //                       </div>
 //                     </div>
 //                   </div>
 
 //                   <div style={{ fontSize: '12px', color: 'var(--text-muted)', margin: '-5px 0 10px' }}>{hasReadingLines ? 'Actual measured values. Pollutants in µg/m³ (CO in mg/m³) on the left axis; temperature (°C) and humidity (%) on the right axis.' : 'Actual measured values in µg/m³ (CO in mg/m³)'}</div>
+//                   {timeRange === 'custom' && customRange && (
+//                     <div style={{ fontSize: '12px', color: 'var(--text-muted)', margin: '0 0 10px' }}>
+//                       📅 Showing {customRange.start} to {customRange.end} (IST).
+//                       {trendMeta && trendMeta.bucketed ? ` Long range: readings are averaged over about ${Math.max(1, Math.round(trendMeta.bucket_seconds / 60))}-minute periods so the chart stays readable.` : ''}
+//                     </div>
+//                   )}
+//                   {timeRange === 'custom' && trendError && (
+//                     <div style={{ fontSize: '13px', color: '#ef4444', margin: '0 0 10px' }}>{trendError}</div>
+//                   )}
+//                   {timeRange === 'custom' && !trendError && customRange && historyData.length === 0 && (
+//                     <div style={{ fontSize: '13px', color: 'var(--text-muted)', margin: '0 0 10px' }}>No readings for this station between these dates. Days with data are green in the date picker.</div>
+//                   )}
 //                   <div style={{ height: '300px', width: '100%' }}>
 //                     <ResponsiveContainer>
 //                       <LineChart data={lineData} margin={{ top: 10, right: hasReadingLines ? 0 : 20, left: -20, bottom: 0 }}>
 //                         <CartesianGrid strokeDasharray="3 3" stroke={gridColor} vertical={false} />
-//                         <XAxis dataKey="ts" type="number" scale="time" domain={['dataMin', 'dataMax']} tickFormatter={fmtAxisTime} minTickGap={40} stroke={axisColor} tick={{fontSize: 12}} />
+//                         <XAxis dataKey="ts" type="number" scale="time" domain={['dataMin', 'dataMax']} tickFormatter={axisFmt} minTickGap={50} stroke={axisColor} tick={{fontSize: 12}} />
 //                         <YAxis yAxisId="left" stroke={axisColor} tick={{fontSize: 12}} />
 //                         {hasReadingLines && <YAxis yAxisId="right" orientation="right" stroke={axisColor} tick={{fontSize: 12}} />}
 //                         <Tooltip labelFormatter={fmtFullTime} formatter={(v, n, e) => [`${v} ${((READING_META[e?.dataKey] || POLLUTANT_META[e?.dataKey]) || {}).unit || ''}`.trim(), n]} contentStyle={{ backgroundColor: tooltipBg, borderColor: tooltipBorder, color: tooltipText }} />
@@ -1033,7 +1170,7 @@
 //                 </div>
 
 //                 <div className="panel">
-//                   <h3><span>{specificChartTitle} Trend ({timeRange}h)</span><span style={{color: activeReadingMeta ? 'var(--text-main)' : getNaqiStatus(specificChartValue).bg, fontSize: '14px', float: 'right'}}>{specificChartValue} {activeReadingMeta ? activeReadingMeta.unit : (isAqiChart ? '' : 'Index')}</span></h3>
+//                   <h3><span>{specificChartTitle} Trend ({timeRange === 'custom' && customRange ? `${customRange.start} to ${customRange.end}` : `${timeRange}h`})</span><span style={{color: activeReadingMeta ? 'var(--text-main)' : getNaqiStatus(specificChartValue).bg, fontSize: '14px', float: 'right'}}>{specificChartValue} {activeReadingMeta ? activeReadingMeta.unit : (isAqiChart ? '' : 'Index')}</span></h3>
 //                   <div style={{ height: '180px', width: '100%', marginTop: '15px' }}>
 //                     <ResponsiveContainer>
 //                       <BarChart data={specificBarHistory} margin={{ top: 5, right: 0, left: -30, bottom: 0 }}>
@@ -1195,6 +1332,18 @@
 
 
 
+
+
+
+
+
+
+
+
+
+
+
+
 import React, { useState, useEffect, useRef } from 'react';
 import axios from 'axios';
 import Select, { components } from 'react-select';
@@ -1281,6 +1430,9 @@ const withGaps = (rows) => {
   return out;
 };
 const fmtAxisTime = (ts) => new Date(ts).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false });
+// Text inside a map marker for an ACTUAL value: 156 / 45.3 / 0.85 (short enough to fit the marker).
+const fmtMarkerValue = (v) => (v >= 100 ? String(Math.round(v)) : v >= 10 ? v.toFixed(1) : v.toFixed(2));
+const paramLabel = (k) => (k === 'OZONE' ? 'O3' : k === 'AQI' ? 'NAQI' : k);
 const fmtAxisDateTime = (ts) => new Date(ts).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
 const todayIST = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });   // YYYY-MM-DD
 const shiftDate = (ymd, days) => { const d = new Date(`${ymd}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + days); return d.toISOString().slice(0, 10); };
@@ -1992,6 +2144,19 @@ function App() {
       return { name, value, limit: standardLimit, unit: "Index Score", isViolating: value > standardLimit, severityColor, severityLabel };
     }).filter(p => p && p.isViolating).sort((a, b) => (b.value) - (a.value)); 
 
+  // Wider "pill" marker for actual values (e.g. 45.3), coloured by that parameter's category.
+  const createValueIcon = (text, bgColor, textColor) => {
+    return L.divIcon({
+      className: 'custom-div-icon',
+      html: `<div style="background-color: ${bgColor}; color: ${textColor}; width: 44px; height: 26px; box-sizing: border-box; border-radius: 13px; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; white-space: nowrap; border: 2px solid rgba(255,255,255,0.2); box-shadow: 0 2px 5px rgba(0,0,0,0.5);">${text}</div>`,
+      iconSize: [44, 26], iconAnchor: [22, 13], popupAnchor: [0, -13]
+    });
+  };
+
+  const smallMapLine = mapParameter === 'AQI'
+    ? `NAQI: ${aqi}`
+    : (isNum(rawValues[mapParameter]) ? `${paramLabel(mapParameter)}: ${Number(rawValues[mapParameter]).toFixed(2)} ${(POLLUTANT_META[mapParameter] || {}).unit || ''}`.trim() : null);
+
   const createNumberedIcon = (aqiValue, bgColor, textColor) => {
     return L.divIcon({
       className: 'custom-div-icon',
@@ -2020,12 +2185,12 @@ function App() {
       lon: log.lon,
       aqi: log.AQI,
       time: log.time,
-      pm25: log['PM2.5'],
-      pm10: log['PM10'],
-      no2: log['NO2'],
-      co: log['CO'],
-      so2: log['SO2'],
-      o3: log['OZONE'],
+      pm25: log.raw ? log.raw['PM2.5'] : undefined,     // ACTUAL measured values
+      pm10: log.raw ? log.raw['PM10'] : undefined,
+      no2: log.raw ? log.raw['NO2'] : undefined,
+      co: log.raw ? log.raw['CO'] : undefined,
+      so2: log.raw ? log.raw['SO2'] : undefined,
+      o3: log.raw ? log.raw['OZONE'] : undefined,
       temp: log['TEMPERATURE'],
       hum: log['HUMIDITY']
     }));
@@ -2335,7 +2500,7 @@ function App() {
                       <TileLayer url="https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}" />
                       <MapUpdater lat={mapLat} lon={mapLon} bounds={mapBounds} />
                       
-                      <AutoPopupMarker position={[mapLat, mapLon]}><strong>{stationName}</strong></AutoPopupMarker>
+                      <AutoPopupMarker position={[mapLat, mapLon]}><strong>{stationName}</strong>{smallMapLine && (<><br/>{smallMapLine}</>)}</AutoPopupMarker>
                       
                       {Number(selectedUid) >= 90000 && customTrailPoints.map((pt, idx) => {
                         const ptStatus = getNaqiStatus(pt.aqi);
@@ -2346,14 +2511,14 @@ function App() {
                                 <strong>Recorded: {pt.time}</strong><br/>
                                 <div style={{ borderBottom: '1px solid #ccc', margin: '5px 0' }}></div>
                                 AQI: <b>{pt.aqi}</b> ({ptStatus.label})<br/>
-                                {pt.pm25 > 0 && <span>PM2.5: {pt.pm25}<br/></span>}
-                                {pt.pm10 > 0 && <span>PM10: {pt.pm10}<br/></span>}
-                                {pt.no2 > 0 && <span>NO2: {pt.no2}<br/></span>}
-                                {pt.co > 0 && <span>CO: {pt.co}<br/></span>}
-                                {pt.so2 > 0 && <span>SO2: {pt.so2}<br/></span>}
-                                {pt.o3 > 0 && <span>Ozone: {pt.o3}<br/></span>}
-                                {pt.temp > 0 && <span>Temp: {pt.temp}°C<br/></span>}
-                                {pt.hum > 0 && <span>Humidity: {pt.hum}%</span>}
+                                {isNum(pt.pm25) && <span>PM2.5: {Number(pt.pm25).toFixed(2)} µg/m³<br/></span>}
+                                {isNum(pt.pm10) && <span>PM10: {Number(pt.pm10).toFixed(2)} µg/m³<br/></span>}
+                                {isNum(pt.no2) && <span>NO2: {Number(pt.no2).toFixed(2)} µg/m³<br/></span>}
+                                {isNum(pt.co) && <span>CO: {Number(pt.co).toFixed(2)} mg/m³<br/></span>}
+                                {isNum(pt.so2) && <span>SO2: {Number(pt.so2).toFixed(2)} µg/m³<br/></span>}
+                                {isNum(pt.o3) && <span>O3: {Number(pt.o3).toFixed(2)} µg/m³<br/></span>}
+                                {isNum(pt.temp) && <span>Temp: {Number(pt.temp).toFixed(2)}°C<br/></span>}
+                                {isNum(pt.hum) && <span>Humidity: {Number(pt.hum).toFixed(2)}%</span>}
                               </div>
                             </Popup>
                           </CircleMarker>
@@ -2451,23 +2616,37 @@ function App() {
                 {mapStations.map(site => {
                   if (!Number.isFinite(site.lat) || !Number.isFinite(site.lon)) return null;
 
-                  let displayValue = site.current_aqi || 0;
-                  
+                  let displayValue = site.current_aqi || 0;      // NAQI (an index) when "NAQI" is selected
+                  let markerText = displayValue;
+                  let actualLine = null;
+                  // Another parameter selected: the marker shows the ACTUAL measured value; the colour still follows
+                  // that parameter's category. (Older backends without `raw` fall back to the index.)
+                  const useActual = mapParameter !== 'AQI' && site.raw && typeof site.raw === 'object';
                   if (mapParameter !== 'AQI') {
-                    const pv = site.pollutants ? site.pollutants[mapParameter] : null;
+                    const pv = site.pollutants ? site.pollutants[mapParameter] : null;      // sub-index
                     if (pv === null || pv === undefined || pv === "NA") return null;
                     displayValue = Math.round(Number(pv));
+                    if (useActual) {
+                      const actual = site.raw[mapParameter];
+                      if (!isNum(actual)) return null;
+                      markerText = fmtMarkerValue(Number(actual));
+                      actualLine = `${Number(actual).toFixed(2)} ${(POLLUTANT_META[mapParameter] || {}).unit || ''}`.trim();
+                    } else {
+                      markerText = displayValue;
+                    }
                   }
 
                   const siteStatus = getNaqiStatus(displayValue);
-                  const numberedIcon = createNumberedIcon(displayValue, siteStatus.bg, siteStatus.text);
+                  const numberedIcon = useActual
+                    ? createValueIcon(markerText, siteStatus.bg, siteStatus.text)
+                    : createNumberedIcon(markerText, siteStatus.bg, siteStatus.text);
 
                   return (
                     <Marker key={site.uid} position={[site.lat, site.lon]} icon={numberedIcon} eventHandlers={{ click: () => { setSelectedUid(site.uid); setMapBounds(null); setActiveViewTab('overview'); } }}>
                       <Popup>
                         <div>
                           <strong>{site.site_id}</strong><br/>
-                          Current {mapParameter}: <b>{displayValue}</b> ({siteStatus.label})
+                          {actualLine ? (<>{paramLabel(mapParameter)}: <b>{actualLine}</b><br/>Index {displayValue} ({siteStatus.label})</>) : (<>Current {paramLabel(mapParameter)}: <b>{displayValue}</b> ({siteStatus.label})</>)}
                         </div>
                       </Popup>
                     </Marker>
@@ -2483,14 +2662,14 @@ function App() {
                           <strong>Recorded: {pt.time}</strong><br/>
                           <div style={{ borderBottom: '1px solid #ccc', margin: '5px 0' }}></div>
                           AQI: <b>{pt.aqi}</b> ({ptStatus.label})<br/>
-                          {pt.pm25 > 0 && <span>PM2.5: {pt.pm25}<br/></span>}
-                          {pt.pm10 > 0 && <span>PM10: {pt.pm10}<br/></span>}
-                          {pt.no2 > 0 && <span>NO2: {pt.no2}<br/></span>}
-                          {pt.co > 0 && <span>CO: {pt.co}<br/></span>}
-                          {pt.so2 > 0 && <span>SO2: {pt.so2}<br/></span>}
-                          {pt.o3 > 0 && <span>Ozone: {pt.o3}<br/></span>}
-                          {pt.temp > 0 && <span>Temp: {pt.temp}°C<br/></span>}
-                          {pt.hum > 0 && <span>Humidity: {pt.hum}%</span>}
+                          {isNum(pt.pm25) && <span>PM2.5: {Number(pt.pm25).toFixed(2)} µg/m³<br/></span>}
+                          {isNum(pt.pm10) && <span>PM10: {Number(pt.pm10).toFixed(2)} µg/m³<br/></span>}
+                          {isNum(pt.no2) && <span>NO2: {Number(pt.no2).toFixed(2)} µg/m³<br/></span>}
+                          {isNum(pt.co) && <span>CO: {Number(pt.co).toFixed(2)} mg/m³<br/></span>}
+                          {isNum(pt.so2) && <span>SO2: {Number(pt.so2).toFixed(2)} µg/m³<br/></span>}
+                          {isNum(pt.o3) && <span>O3: {Number(pt.o3).toFixed(2)} µg/m³<br/></span>}
+                          {isNum(pt.temp) && <span>Temp: {Number(pt.temp).toFixed(2)}°C<br/></span>}
+                          {isNum(pt.hum) && <span>Humidity: {Number(pt.hum).toFixed(2)}%</span>}
                         </div>
                       </Popup>
                     </CircleMarker>
