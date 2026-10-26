@@ -84,6 +84,9 @@
 //   return out;
 // };
 // const fmtAxisTime = (ts) => new Date(ts).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false });
+// // Text inside a map marker for an ACTUAL value: 156 / 45.3 / 0.85 (short enough to fit the marker).
+// const fmtMarkerValue = (v) => (v >= 100 ? String(Math.round(v)) : v >= 10 ? v.toFixed(1) : v.toFixed(2));
+// const paramLabel = (k) => (k === 'OZONE' ? 'O3' : k === 'AQI' ? 'NAQI' : k);
 // const fmtAxisDateTime = (ts) => new Date(ts).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
 // const todayIST = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });   // YYYY-MM-DD
 // const shiftDate = (ymd, days) => { const d = new Date(`${ymd}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + days); return d.toISOString().slice(0, 10); };
@@ -795,6 +798,19 @@
 //       return { name, value, limit: standardLimit, unit: "Index Score", isViolating: value > standardLimit, severityColor, severityLabel };
 //     }).filter(p => p && p.isViolating).sort((a, b) => (b.value) - (a.value)); 
 
+//   // Wider "pill" marker for actual values (e.g. 45.3), coloured by that parameter's category.
+//   const createValueIcon = (text, bgColor, textColor) => {
+//     return L.divIcon({
+//       className: 'custom-div-icon',
+//       html: `<div style="background-color: ${bgColor}; color: ${textColor}; width: 44px; height: 26px; box-sizing: border-box; border-radius: 13px; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; white-space: nowrap; border: 2px solid rgba(255,255,255,0.2); box-shadow: 0 2px 5px rgba(0,0,0,0.5);">${text}</div>`,
+//       iconSize: [44, 26], iconAnchor: [22, 13], popupAnchor: [0, -13]
+//     });
+//   };
+
+//   const smallMapLine = mapParameter === 'AQI'
+//     ? `NAQI: ${aqi}`
+//     : (isNum(rawValues[mapParameter]) ? `${paramLabel(mapParameter)}: ${Number(rawValues[mapParameter]).toFixed(2)} ${(POLLUTANT_META[mapParameter] || {}).unit || ''}`.trim() : null);
+
 //   const createNumberedIcon = (aqiValue, bgColor, textColor) => {
 //     return L.divIcon({
 //       className: 'custom-div-icon',
@@ -823,12 +839,12 @@
 //       lon: log.lon,
 //       aqi: log.AQI,
 //       time: log.time,
-//       pm25: log['PM2.5'],
-//       pm10: log['PM10'],
-//       no2: log['NO2'],
-//       co: log['CO'],
-//       so2: log['SO2'],
-//       o3: log['OZONE'],
+//       pm25: log.raw ? log.raw['PM2.5'] : undefined,     // ACTUAL measured values
+//       pm10: log.raw ? log.raw['PM10'] : undefined,
+//       no2: log.raw ? log.raw['NO2'] : undefined,
+//       co: log.raw ? log.raw['CO'] : undefined,
+//       so2: log.raw ? log.raw['SO2'] : undefined,
+//       o3: log.raw ? log.raw['OZONE'] : undefined,
 //       temp: log['TEMPERATURE'],
 //       hum: log['HUMIDITY']
 //     }));
@@ -1138,7 +1154,7 @@
 //                       <TileLayer url="https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}" />
 //                       <MapUpdater lat={mapLat} lon={mapLon} bounds={mapBounds} />
                       
-//                       <AutoPopupMarker position={[mapLat, mapLon]}><strong>{stationName}</strong></AutoPopupMarker>
+//                       <AutoPopupMarker position={[mapLat, mapLon]}><strong>{stationName}</strong>{smallMapLine && (<><br/>{smallMapLine}</>)}</AutoPopupMarker>
                       
 //                       {Number(selectedUid) >= 90000 && customTrailPoints.map((pt, idx) => {
 //                         const ptStatus = getNaqiStatus(pt.aqi);
@@ -1149,14 +1165,14 @@
 //                                 <strong>Recorded: {pt.time}</strong><br/>
 //                                 <div style={{ borderBottom: '1px solid #ccc', margin: '5px 0' }}></div>
 //                                 AQI: <b>{pt.aqi}</b> ({ptStatus.label})<br/>
-//                                 {pt.pm25 > 0 && <span>PM2.5: {pt.pm25}<br/></span>}
-//                                 {pt.pm10 > 0 && <span>PM10: {pt.pm10}<br/></span>}
-//                                 {pt.no2 > 0 && <span>NO2: {pt.no2}<br/></span>}
-//                                 {pt.co > 0 && <span>CO: {pt.co}<br/></span>}
-//                                 {pt.so2 > 0 && <span>SO2: {pt.so2}<br/></span>}
-//                                 {pt.o3 > 0 && <span>Ozone: {pt.o3}<br/></span>}
-//                                 {pt.temp > 0 && <span>Temp: {pt.temp}°C<br/></span>}
-//                                 {pt.hum > 0 && <span>Humidity: {pt.hum}%</span>}
+//                                 {isNum(pt.pm25) && <span>PM2.5: {Number(pt.pm25).toFixed(2)} µg/m³<br/></span>}
+//                                 {isNum(pt.pm10) && <span>PM10: {Number(pt.pm10).toFixed(2)} µg/m³<br/></span>}
+//                                 {isNum(pt.no2) && <span>NO2: {Number(pt.no2).toFixed(2)} µg/m³<br/></span>}
+//                                 {isNum(pt.co) && <span>CO: {Number(pt.co).toFixed(2)} mg/m³<br/></span>}
+//                                 {isNum(pt.so2) && <span>SO2: {Number(pt.so2).toFixed(2)} µg/m³<br/></span>}
+//                                 {isNum(pt.o3) && <span>O3: {Number(pt.o3).toFixed(2)} µg/m³<br/></span>}
+//                                 {isNum(pt.temp) && <span>Temp: {Number(pt.temp).toFixed(2)}°C<br/></span>}
+//                                 {isNum(pt.hum) && <span>Humidity: {Number(pt.hum).toFixed(2)}%</span>}
 //                               </div>
 //                             </Popup>
 //                           </CircleMarker>
@@ -1254,23 +1270,37 @@
 //                 {mapStations.map(site => {
 //                   if (!Number.isFinite(site.lat) || !Number.isFinite(site.lon)) return null;
 
-//                   let displayValue = site.current_aqi || 0;
-                  
+//                   let displayValue = site.current_aqi || 0;      // NAQI (an index) when "NAQI" is selected
+//                   let markerText = displayValue;
+//                   let actualLine = null;
+//                   // Another parameter selected: the marker shows the ACTUAL measured value; the colour still follows
+//                   // that parameter's category. (Older backends without `raw` fall back to the index.)
+//                   const useActual = mapParameter !== 'AQI' && site.raw && typeof site.raw === 'object';
 //                   if (mapParameter !== 'AQI') {
-//                     const pv = site.pollutants ? site.pollutants[mapParameter] : null;
+//                     const pv = site.pollutants ? site.pollutants[mapParameter] : null;      // sub-index
 //                     if (pv === null || pv === undefined || pv === "NA") return null;
 //                     displayValue = Math.round(Number(pv));
+//                     if (useActual) {
+//                       const actual = site.raw[mapParameter];
+//                       if (!isNum(actual)) return null;
+//                       markerText = fmtMarkerValue(Number(actual));
+//                       actualLine = `${Number(actual).toFixed(2)} ${(POLLUTANT_META[mapParameter] || {}).unit || ''}`.trim();
+//                     } else {
+//                       markerText = displayValue;
+//                     }
 //                   }
 
 //                   const siteStatus = getNaqiStatus(displayValue);
-//                   const numberedIcon = createNumberedIcon(displayValue, siteStatus.bg, siteStatus.text);
+//                   const numberedIcon = useActual
+//                     ? createValueIcon(markerText, siteStatus.bg, siteStatus.text)
+//                     : createNumberedIcon(markerText, siteStatus.bg, siteStatus.text);
 
 //                   return (
 //                     <Marker key={site.uid} position={[site.lat, site.lon]} icon={numberedIcon} eventHandlers={{ click: () => { setSelectedUid(site.uid); setMapBounds(null); setActiveViewTab('overview'); } }}>
 //                       <Popup>
 //                         <div>
 //                           <strong>{site.site_id}</strong><br/>
-//                           Current {mapParameter}: <b>{displayValue}</b> ({siteStatus.label})
+//                           {actualLine ? (<>{paramLabel(mapParameter)}: <b>{actualLine}</b><br/>Index {displayValue} ({siteStatus.label})</>) : (<>Current {paramLabel(mapParameter)}: <b>{displayValue}</b> ({siteStatus.label})</>)}
 //                         </div>
 //                       </Popup>
 //                     </Marker>
@@ -1286,14 +1316,14 @@
 //                           <strong>Recorded: {pt.time}</strong><br/>
 //                           <div style={{ borderBottom: '1px solid #ccc', margin: '5px 0' }}></div>
 //                           AQI: <b>{pt.aqi}</b> ({ptStatus.label})<br/>
-//                           {pt.pm25 > 0 && <span>PM2.5: {pt.pm25}<br/></span>}
-//                           {pt.pm10 > 0 && <span>PM10: {pt.pm10}<br/></span>}
-//                           {pt.no2 > 0 && <span>NO2: {pt.no2}<br/></span>}
-//                           {pt.co > 0 && <span>CO: {pt.co}<br/></span>}
-//                           {pt.so2 > 0 && <span>SO2: {pt.so2}<br/></span>}
-//                           {pt.o3 > 0 && <span>Ozone: {pt.o3}<br/></span>}
-//                           {pt.temp > 0 && <span>Temp: {pt.temp}°C<br/></span>}
-//                           {pt.hum > 0 && <span>Humidity: {pt.hum}%</span>}
+//                           {isNum(pt.pm25) && <span>PM2.5: {Number(pt.pm25).toFixed(2)} µg/m³<br/></span>}
+//                           {isNum(pt.pm10) && <span>PM10: {Number(pt.pm10).toFixed(2)} µg/m³<br/></span>}
+//                           {isNum(pt.no2) && <span>NO2: {Number(pt.no2).toFixed(2)} µg/m³<br/></span>}
+//                           {isNum(pt.co) && <span>CO: {Number(pt.co).toFixed(2)} mg/m³<br/></span>}
+//                           {isNum(pt.so2) && <span>SO2: {Number(pt.so2).toFixed(2)} µg/m³<br/></span>}
+//                           {isNum(pt.o3) && <span>O3: {Number(pt.o3).toFixed(2)} µg/m³<br/></span>}
+//                           {isNum(pt.temp) && <span>Temp: {Number(pt.temp).toFixed(2)}°C<br/></span>}
+//                           {isNum(pt.hum) && <span>Humidity: {Number(pt.hum).toFixed(2)}%</span>}
 //                         </div>
 //                       </Popup>
 //                     </CircleMarker>
@@ -1315,22 +1345,6 @@
 // }
 
 // export default App;
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 
@@ -1401,6 +1415,159 @@ const fmtCoord = (v, empty) => {
   const n = Number(v);
   const decimals = (String(n).split('.')[1] || '').length;
   return decimals >= 6 ? String(n) : n.toFixed(6);
+};
+
+// ===================== Google Earth (KML / KMZ) =====================
+// How long a moving sensor's recent readings stay on the map as dots (and what the quick KML/KMZ download contains).
+const TRAIL_HOURS = 8;
+
+// Same category limits as getNaqiStatus; `kml` colours are KML's aabbggrr format.
+const NAQI_BANDS = [
+  { max: 50, label: 'Good', kml: 'ff50b000' },
+  { max: 100, label: 'Satisfactory', kml: 'ff50d092' },
+  { max: 200, label: 'Moderate', kml: 'ff15ccfa' },
+  { max: 300, label: 'Poor', kml: 'ff3c92fb' },
+  { max: 400, label: 'Very Poor', kml: 'ff4444ef' },
+  { max: Infinity, label: 'Severe', kml: 'ff39129f' },
+];
+const naqiBandIndex = (aqi) => { const i = NAQI_BANDS.findIndex(b => Number(aqi) <= b.max); return i < 0 ? NAQI_BANDS.length - 1 : i; };
+const escXml = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const safeFileName = (s) => String(s || 'station').replace(/[^A-Za-z0-9._-]+/g, '_').replace(/^_+|_+$/g, '');
+
+// [history key, label, unit]
+const KML_PARAMS = [
+  ['PM2.5', 'PM2.5', 'µg/m³'], ['PM10', 'PM10', 'µg/m³'], ['NO2', 'NO2', 'µg/m³'], ['SO2', 'SO2', 'µg/m³'],
+  ['CO', 'CO', 'mg/m³'], ['OZONE', 'O3', 'µg/m³'], ['NH3', 'NH3', 'µg/m³'],
+];
+
+const hasGps = (r) => isNum(r.lat) && isNum(r.lon) && !(Number(r.lat) === 0 && Number(r.lon) === 0);
+
+const kmlTime = (r) => {
+  if (Number.isFinite(r.ts)) return new Date(r.ts).toISOString();
+  if (r.timestamp) return `${String(r.timestamp).replace(' ', 'T')}+05:30`;   // history timestamps are IST
+  return null;
+};
+
+// One Placemark per reading (coloured by NAQI category, with the time so Google Earth's time slider works)
+// plus one line joining them in time order (the route). Returns null when no reading has a GPS position.
+const buildKml = (stationName, rows, rangeText) => {
+  const pts = rows.filter(hasGps);
+  if (pts.length === 0) return null;
+  const lonLat = (r) => `${Number(r.lon)},${Number(r.lat)},0`;      // KML order is longitude,latitude,altitude
+
+  const styles = NAQI_BANDS.map((b, i) =>
+    `<Style id="aqi${i}"><IconStyle><color>${b.kml}</color><scale>0.9</scale><Icon><href>https://maps.google.com/mapfiles/kml/shapes/placemark_circle.png</href></Icon></IconStyle><LabelStyle><scale>0</scale></LabelStyle></Style>`
+  ).join('\n');
+
+  const marks = pts.map((r) => {
+    const aqi = isNum(r.AQI) ? Math.round(Number(r.AQI)) : null;
+    const band = NAQI_BANDS[naqiBandIndex(aqi)];
+    const when = kmlTime(r);
+    const values = KML_PARAMS
+      .map(([key, label, unit]) => ({ label, unit, v: r.raw ? r.raw[key] : undefined }))
+      .filter(p => isNum(p.v));
+    const rowsHtml = [
+      `<tr><td>Time (IST)</td><td><b>${escXml(r.timestamp || r.time || '')}</b></td></tr>`,
+      aqi !== null ? `<tr><td>AQI (NAQI)</td><td><b>${aqi}</b> ${escXml(band.label)}</td></tr>` : '',
+      ...values.map(p => `<tr><td>${escXml(p.label)}</td><td>${Number(p.v).toFixed(2)} ${escXml(p.unit)}</td></tr>`),
+      isNum(r.TEMPERATURE) ? `<tr><td>Temperature</td><td>${Number(r.TEMPERATURE).toFixed(2)} °C</td></tr>` : '',
+      isNum(r.HUMIDITY) ? `<tr><td>Humidity</td><td>${Number(r.HUMIDITY).toFixed(2)} %</td></tr>` : '',
+      `<tr><td>Position</td><td>${Number(r.lat)}, ${Number(r.lon)}</td></tr>`,
+    ].filter(Boolean).join('');
+    const data = [
+      aqi !== null ? `<Data name="AQI"><value>${aqi}</value></Data><Data name="Category"><value>${escXml(band.label)}</value></Data>` : '',
+      ...values.map(p => `<Data name="${escXml(p.label)} (${escXml(p.unit)})"><value>${Number(p.v).toFixed(2)}</value></Data>`),
+      isNum(r.TEMPERATURE) ? `<Data name="Temperature (°C)"><value>${Number(r.TEMPERATURE).toFixed(2)}</value></Data>` : '',
+      isNum(r.HUMIDITY) ? `<Data name="Humidity (%)"><value>${Number(r.HUMIDITY).toFixed(2)}</value></Data>` : '',
+    ].join('');
+    return `<Placemark><name>${escXml(`${r.time || r.timestamp || ''}${aqi !== null ? ` · AQI ${aqi}` : ''}`)}</name>`
+      + `<styleUrl>#aqi${naqiBandIndex(aqi)}</styleUrl>${when ? `<TimeStamp><when>${when}</when></TimeStamp>` : ''}`
+      + `<description><![CDATA[<table>${rowsHtml}</table>]]></description><ExtendedData>${data}</ExtendedData>`
+      + `<Point><coordinates>${lonLat(r)}</coordinates></Point></Placemark>`;
+  }).join('\n');
+
+  const title = `VayuWatch ${stationName || 'sensor'} - ${rangeText}`;
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2">
+<Document>
+<name>${escXml(title)}</name>
+<description>${escXml(`${pts.length} readings. Point colour = Indian NAQI category (green = Good ... maroon = Severe). Values are actual measurements.`)}</description>
+${styles}
+<Style id="route"><LineStyle><color>fff6823b</color><width>3</width></LineStyle></Style>
+<Folder><name>Route</name><Placemark><name>Route</name><styleUrl>#route</styleUrl><LineString><tessellate>1</tessellate><coordinates>${pts.map(lonLat).join(' ')}</coordinates></LineString></Placemark></Folder>
+<Folder><name>Readings (${pts.length})</name>
+${marks}
+</Folder>
+</Document>
+</kml>`;
+};
+
+// ---- minimal ZIP writer: a KMZ is a zip file holding doc.kml (no extra library needed) ----
+const CRC_TABLE = (() => {
+  const t = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1); t[n] = c >>> 0; }
+  return t;
+})();
+const crc32 = (bytes) => { let c = 0xFFFFFFFF; for (let i = 0; i < bytes.length; i++) c = CRC_TABLE[(c ^ bytes[i]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+
+const deflateRaw = async (bytes) => {
+  if (typeof CompressionStream === 'undefined') return null;      // very old browser: store uncompressed
+  try {
+    const stream = new Blob([bytes]).stream().pipeThrough(new CompressionStream('deflate-raw'));
+    return new Uint8Array(await new Response(stream).arrayBuffer());
+  } catch (e) { return null; }
+};
+
+const makeZip = async (files) => {
+  const enc = new TextEncoder();
+  const parts = []; const central = []; let offset = 0;
+  const now = new Date();
+  const dosTime = (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1);
+  const dosDate = ((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
+  for (const f of files) {
+    const name = enc.encode(f.name);
+    const crc = crc32(f.data);
+    const packed = await deflateRaw(f.data);
+    const useDeflate = packed && packed.length < f.data.length;
+    const body = useDeflate ? packed : f.data;
+    const method = useDeflate ? 8 : 0;
+
+    const lh = new DataView(new ArrayBuffer(30));
+    lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(6, 0x0800, true); lh.setUint16(8, method, true);
+    lh.setUint16(10, dosTime, true); lh.setUint16(12, dosDate, true); lh.setUint32(14, crc, true);
+    lh.setUint32(18, body.length, true); lh.setUint32(22, f.data.length, true); lh.setUint16(26, name.length, true); lh.setUint16(28, 0, true);
+    parts.push(new Uint8Array(lh.buffer), name, body);
+
+    const ch = new DataView(new ArrayBuffer(46));
+    ch.setUint32(0, 0x02014b50, true); ch.setUint16(4, 20, true); ch.setUint16(6, 20, true); ch.setUint16(8, 0x0800, true); ch.setUint16(10, method, true);
+    ch.setUint16(12, dosTime, true); ch.setUint16(14, dosDate, true); ch.setUint32(16, crc, true);
+    ch.setUint32(20, body.length, true); ch.setUint32(24, f.data.length, true); ch.setUint16(28, name.length, true);
+    ch.setUint16(30, 0, true); ch.setUint16(32, 0, true); ch.setUint16(34, 0, true); ch.setUint16(36, 0, true); ch.setUint32(38, 0, true); ch.setUint32(42, offset, true);
+    central.push(new Uint8Array(ch.buffer), name);
+    offset += 30 + name.length + body.length;
+  }
+  const cdSize = central.reduce((n, c) => n + c.length, 0);
+  const end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054b50, true); end.setUint16(8, files.length, true); end.setUint16(10, files.length, true);
+  end.setUint32(12, cdSize, true); end.setUint32(16, offset, true);
+  return new Blob([...parts, ...central, new Uint8Array(end.buffer)], { type: 'application/vnd.google-earth.kmz' });
+};
+
+const downloadBlob = (blob, filename) => {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = filename;
+  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 3000);
+};
+
+// format: 'kml' | 'kmz'
+const saveEarthFile = async (format, kmlText, baseName) => {
+  if (format === 'kml') {
+    downloadBlob(new Blob([kmlText], { type: 'application/vnd.google-earth.kml+xml' }), `${baseName}.kml`);
+  } else {
+    downloadBlob(await makeZip([{ name: 'doc.kml', data: new TextEncoder().encode(kmlText) }]), `${baseName}.kmz`);
+  }
 };
 
 // Evenly pick at most `max` items (always keeps the first and last) - for the small sparklines/bars.
@@ -1761,6 +1928,8 @@ function App() {
   const [rangeStart, setRangeStart] = useState(null);
   const [rangeEnd, setRangeEnd] = useState(null);
   const [isDownloading, setIsDownloading] = useState(false);
+  const [showEarthMenu, setShowEarthMenu] = useState(false);
+  const [trailData, setTrailData] = useState([]);          // a moving sensor's last TRAIL_HOURS hours (for the map dots)
 
   useEffect(() => {
     if (isLightMode) document.body.classList.add('light-mode');
@@ -1848,6 +2017,25 @@ function App() {
     return () => { cancelled = true; if (t) clearInterval(t); };
   }, [selectedUid, timeRange, customRange]);
 
+  // Moving sensor (your car device): load its last TRAIL_HOURS hours for the dots on the map, independent of the chart range.
+  useEffect(() => {
+    setTrailData([]);
+    if (!selectedUid || !(Number(selectedUid) >= 90000)) {
+      setExportFormat(f => (f === 'kml' || f === 'kmz') ? 'csv' : f);   // KML/KMZ are only offered for moving sensors
+      setShowEarthMenu(false);
+      return;
+    }
+    let cancelled = false;
+    const loadTrail = () => {
+      axios.get(`${API}/api/station/${selectedUid}/history?hours=${TRAIL_HOURS}`)
+        .then(res => { if (!cancelled && res.data.status === "success") setTrailData(res.data.data); })
+        .catch(() => {});
+    };
+    loadTrail();
+    const t = setInterval(loadTrail, REFRESH_MS);
+    return () => { cancelled = true; clearInterval(t); };
+  }, [selectedUid]);
+
   const handleExecuteDownload = async () => {
     if (!rangeStart || !rangeEnd) {
       alert("Please select both a start and end date.");
@@ -1874,7 +2062,16 @@ function App() {
       const lonOf = (row) => (isNum(row.lon) ? row.lon : mapLon);
       const fileBase = `VayuWatch_${stationName?.replace(/\s+/g, '_')}_${rangeStart}_to_${rangeEnd}`;
 
-      if (exportFormat === 'csv') {
+      if (exportFormat === 'kml' || exportFormat === 'kmz') {
+        const kml = buildKml(stationName, exportData, `${rangeStart} to ${rangeEnd}`);
+        if (!kml) {
+          alert("None of the readings in these dates has a GPS position, so there is nothing to plot.");
+          setIsDownloading(false);
+          return;
+        }
+        await saveEarthFile(exportFormat, kml, fileBase);
+
+      } else if (exportFormat === 'csv') {
         const headers = ['Date & Time (IST)', 'Latitude', 'Longitude', ...columns.map(c => c.csv)];
         const csvRows = exportData.map(row => [
           timeOf(row), fmtCoord(latOf(row), 'NA'), fmtCoord(lonOf(row), 'NA'),
@@ -2173,13 +2370,16 @@ function App() {
 
   const currentTimestamp = new Date().getTime();
   
-  const customTrailPoints = historyData
-    .filter(log => {
-      if (!log.lat || !log.lon) return false;
-      const logTime = new Date(log.timestamp).getTime();
-      const ageInMinutes = (currentTimestamp - logTime) / (1000 * 60);
-      return ageInMinutes <= 60;
-    })
+  const isCustomSelected = Number(selectedUid) >= 90000;
+
+  // Readings with a real GPS position from the last TRAIL_HOURS hours: the dots on the map AND the quick KML/KMZ download.
+  const trailRows = trailData.filter(log => {
+    if (!hasGps(log)) return false;
+    const t = Number.isFinite(log.ts) ? log.ts : new Date(log.timestamp).getTime();
+    return (currentTimestamp - t) <= TRAIL_HOURS * 60 * 60 * 1000;
+  });
+
+  const customTrailPoints = trailRows
     .map(log => ({
       lat: log.lat,
       lon: log.lon,
@@ -2194,6 +2394,42 @@ function App() {
       temp: log['TEMPERATURE'],
       hum: log['HUMIDITY']
     }));
+
+  const quickEarthExport = async (format) => {
+    setShowEarthMenu(false);
+    const kml = buildKml(stationName, trailRows, `last ${TRAIL_HOURS} hours`);
+    if (!kml) { alert(`No readings with a GPS position in the last ${TRAIL_HOURS} hours.`); return; }
+    const stamp = new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Kolkata' }).replace(' ', '_').replace(/:/g, '').slice(0, 15);
+    await saveEarthFile(format, kml, `VayuWatch_${safeFileName(stationName)}_last${TRAIL_HOURS}h_${stamp}`);
+  };
+
+  // "Other dates...": open the download dialog on KMZ with today already selected
+  const openEarthDialog = () => {
+    setShowEarthMenu(false);
+    const day = todayIST();
+    setExportFormat('kmz'); setRangeStart(day); setRangeEnd(day); setPickingDate(null);
+    setShowExportModal(true);
+  };
+
+  const earthItem = { display: 'block', width: '100%', textAlign: 'left', background: 'transparent', color: 'var(--text-main)', border: 'none', padding: '9px 14px', fontSize: '12px', fontWeight: '600', cursor: 'pointer', whiteSpace: 'nowrap' };
+
+  // `up` opens the menu upwards (for buttons placed at the bottom of a map)
+  const renderEarthMenu = (position, up) => !isCustomSelected ? null : (
+    <div style={{ position: 'absolute', zIndex: 9999, display: 'flex', flexDirection: up ? 'column-reverse' : 'column', gap: '6px', ...position }}>
+      <button
+        onClick={() => setShowEarthMenu(v => !v)}
+        title="Download this sensor's readings for Google Earth"
+        style={{ backgroundColor: 'var(--bg-panel)', color: 'var(--text-main)', border: '2px solid var(--accent)', padding: '6px 10px', borderRadius: '8px', fontSize: '12px', fontWeight: 'bold', cursor: 'pointer', boxShadow: '0 4px 10px rgba(0,0,0,0.5)' }}
+      >🌍 Google Earth ▾</button>
+      {showEarthMenu && (
+        <div style={{ backgroundColor: 'var(--bg-panel)', border: '1px solid var(--border-hover)', borderRadius: '8px', overflow: 'hidden', boxShadow: '0 4px 15px rgba(0,0,0,0.5)' }}>
+          <button style={earthItem} onClick={() => quickEarthExport('kmz')}>⬇️ KMZ · last {TRAIL_HOURS} hours</button>
+          <button style={earthItem} onClick={() => quickEarthExport('kml')}>⬇️ KML · last {TRAIL_HOURS} hours</button>
+          <button style={earthItem} onClick={openEarthDialog}>📅 Other dates…</button>
+        </div>
+      )}
+    </div>
+  );
 
   return (
     <div className="app-container">
@@ -2216,7 +2452,18 @@ function App() {
                   className={`format-btn ${exportFormat === 'pdf' ? 'active' : ''}`}
                   onClick={() => setExportFormat('pdf')}
                 >PDF Report</button>
+                {isCustomSelected && (
+                  <>
+                    <button className={`format-btn ${exportFormat === 'kmz' ? 'active' : ''}`} onClick={() => setExportFormat('kmz')}>🌍 KMZ</button>
+                    <button className={`format-btn ${exportFormat === 'kml' ? 'active' : ''}`} onClick={() => setExportFormat('kml')}>🌍 KML</button>
+                  </>
+                )}
               </div>
+              {isCustomSelected && (exportFormat === 'kmz' || exportFormat === 'kml') && (
+                <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '8px' }}>
+                  For Google Earth: one point per reading (coloured by air-quality category, with its time) plus the route line. Readings without a GPS position are skipped.
+                </div>
+              )}
             </div>
 
             <div className="export-modal-section" style={{position: 'relative'}}>
@@ -2489,20 +2736,21 @@ function App() {
                       <option value="OZONE">Show: O3</option>
                       <option value="NH3">Show: NH3</option>
                     </select>
+                    {renderEarthMenu({ left: '10px', top: '10px' }, false)}
 
                     {!hasCoords ? (
                       <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', textAlign: 'center', padding: '20px', color: 'var(--text-muted)', backgroundColor: 'var(--bg-main)' }}>
                         Location not available for this station yet.
                       </div>
                     ) : (
-                    <MapContainer key={selectedUid} center={[mapLat, mapLon]} zoom={15} style={{ height: '100%', width: '100%' }} zoomControl={false}>
+                    <MapContainer key={selectedUid} center={[mapLat, mapLon]} zoom={15} style={{ height: '100%', width: '100%' }} zoomControl={false} preferCanvas={true}>
                       <TileLayer url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}" attribution="&copy; Esri" />
                       <TileLayer url="https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}" />
                       <MapUpdater lat={mapLat} lon={mapLon} bounds={mapBounds} />
                       
                       <AutoPopupMarker position={[mapLat, mapLon]}><strong>{stationName}</strong>{smallMapLine && (<><br/>{smallMapLine}</>)}</AutoPopupMarker>
                       
-                      {Number(selectedUid) >= 90000 && customTrailPoints.map((pt, idx) => {
+                      {isCustomSelected && thin(customTrailPoints, 1500).map((pt, idx) => {
                         const ptStatus = getNaqiStatus(pt.aqi);
                         return (
                           <CircleMarker key={idx} center={[pt.lat, pt.lon]} radius={5} pathOptions={{ color: '#fff', fillColor: ptStatus.bg, fillOpacity: 1, weight: 1.5 }}>
@@ -2603,8 +2851,9 @@ function App() {
                 <option value="OZONE">Show Parameter: Ozone (O3)</option>
                 <option value="NH3">Show Parameter: Ammonia (NH3)</option>
               </select>
+              {renderEarthMenu({ left: '20px', bottom: '30px' }, true)}
 
-              <MapContainer center={[22.5937, 78.9629]} zoom={5} style={{ height: '100%', width: '100%', minHeight: '450px', position: 'absolute', top: 0, left: 0 }}>
+              <MapContainer preferCanvas={true} center={[22.5937, 78.9629]} zoom={5} style={{ height: '100%', width: '100%', minHeight: '450px', position: 'absolute', top: 0, left: 0 }}>
                 <TileLayer
                   key={isLightMode ? 'light-base' : 'dark-base'}
                   url={isLightMode ? "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}" : "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}"}
@@ -2653,7 +2902,7 @@ function App() {
                   );
                 })}
 
-                {Number(selectedUid) >= 90000 && customTrailPoints.map((pt, idx) => {
+                {isCustomSelected && thin(customTrailPoints, 1500).map((pt, idx) => {
                   const ptStatus = getNaqiStatus(pt.aqi);
                   return (
                     <CircleMarker key={idx} center={[pt.lat, pt.lon]} radius={5} pathOptions={{ color: '#fff', fillColor: ptStatus.bg, fillOpacity: 1, weight: 1.5 }}>
