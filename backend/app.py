@@ -691,6 +691,26 @@ def sensor_authorized(data, legacy_route=False):
     return SENSOR_ALLOW_NO_KEY or (legacy_route and LEGACY_DEVICE_OPEN)
 
 
+# Offline-backlog support: the firmware re-sends readings it stored on its SD card while it had no
+# network, each carrying the ORIGINAL sample time in "timestamp" ("YYYY-MM-DD HH:MM:SS", IST).
+# Such rows are saved under that time (not the arrival time) and are exempt from the flood guard.
+BACKLOG_MIN_AGE_S = 30      # older than this => a replayed reading; newer => a live one (server clock)
+BACKLOG_MAX_AGE_D = 90      # ignore absurd device clocks
+
+
+def device_backlog_ts(data):
+    """UTC time of a replayed (older) reading, or None for a live reading / missing / bad timestamp."""
+    raw = data.get("timestamp")
+    if not isinstance(raw, str):
+        return None
+    try:
+        ts = datetime.strptime(raw.strip(), "%Y-%m-%d %H:%M:%S").replace(tzinfo=IST).astimezone(timezone.utc)
+    except ValueError:
+        return None
+    age = (datetime.now(timezone.utc) - ts).total_seconds()
+    return ts if BACKLOG_MIN_AGE_S <= age <= BACKLOG_MAX_AGE_D * 86400 else None
+
+
 def store_sensor_reading(data):
     """
     Save ONE reading from your own sensor as a new row (timestamped by the server).
@@ -717,13 +737,19 @@ def store_sensor_reading(data):
                                                      and (extras["lat"] or extras["lon"])):
         extras.pop("lat"); extras.pop("lon")           # bad / empty GPS fix
     nowm = time.monotonic()
-    if nowm - _last_post.get(uid, -1e9) < MIN_POST_GAP_S:
+    hist_ts = device_backlog_ts(data)          # set only for a replayed (offline-backlog) reading
+    if hist_ts is None and nowm - _last_post.get(uid, -1e9) < MIN_POST_GAP_S:
         return False, {"note": f"Too frequent (min {MIN_POST_GAP_S:g}s between readings)."}
     try:
-        row = AirQualityLog(station_uid=uid, timestamp=datetime.now(timezone.utc), **pollutants, **extras)
+        if hist_ts is not None:
+            dup = AirQualityLog.query.filter_by(station_uid=uid, timestamp=hist_ts).first()
+            if dup:                            # already stored (e.g. response lost on a flaky link): idempotent OK
+                return True, {"uid": uid, "row": dup, "ignored_fields": [], "duplicate": True}
+        row = AirQualityLog(station_uid=uid, timestamp=hist_ts or datetime.now(timezone.utc), **pollutants, **extras)
         db.session.add(row)
         db.session.commit()
-        _last_post[uid] = nowm
+        if hist_ts is None:
+            _last_post[uid] = nowm
     except Exception as e:
         db.session.rollback()
         logger.error(f"sensor store failed: {type(e).__name__}: {str(e)[:500]}")
