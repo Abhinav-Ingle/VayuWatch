@@ -171,7 +171,7 @@ def display_name(uid, m=None):
     """Human-friendly label: 'Station name, City'. Falls back to parsing 'State-City-Station' uids."""
     if _device_names.get(str(uid)):          # name the device itself reports (e.g. AQM-1)
         return _device_names[str(uid)]
-    # The stations table may hold numbers (e.g. an older schema), so always work with text.
+
     name = str(m.name) if m and m.name not in (None, "") else None
     city = str(m.city) if m and m.city not in (None, "") else None
     if not name:
@@ -185,10 +185,6 @@ def display_name(uid, m=None):
     return name
 
 
-# ==========================================
-# 3. AQI LOGIC (CPCB NAQI breakpoints)
-# ==========================================
-# Each band: (upper concentration, upper index). Lower edge = previous band's upper.
 BREAKPOINTS = {
     "PM2.5": [(30, 50), (60, 100), (90, 200), (120, 300), (250, 400)],
     "PM10":  [(50, 50), (100, 100), (250, 200), (350, 300), (430, 400)],
